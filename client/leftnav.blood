@@ -88,6 +88,9 @@ pub struct NavRow {
     /// A label with labels under it, and whether they show.
     kids: bool = false
     open: bool = false
+    /// Sits at the window's bottom-left corner: its fill turns a tighter corner there, concentric
+    /// with the window's own (local patch).
+    foot_corner: bool = false
     /// The place on screen.
     current: bool = false
     /// A folder account's own (its chevron says "folders").
@@ -506,6 +509,12 @@ fn nav_row(mut v: ui.slab.View<Act>, s: Shell, k: Look, r: NavRow, tail: str, ma
     let named = if r.id == "" { r.label.replace("…", "") } else { r.label.clone() }
     let said = if r.strong && r.count > 0 { "${named}, ${count} unread" } else { named.clone() }
     let _ = pane_hit(mut v, "pick", said, fill, fill, s.hover, R_KEY, move msg)
+    if r.foot_corner && s.prefs.layout == UiKind.Classic {
+        v.style(ui.slab.Style {
+            fill_color: .Some(fill), ink_color: .Some(ui.Color.clear()),
+            radii: .Some(ui.CornerRadii.new(R_KEY, R_KEY, R_KEY, R_KEY * 0.5))
+        })
+    }
     if marks != 0u8 { v.describe(marks, "") }
     let c = v.aligned("c", .Fill, .Fill, 8.0, .Center)
     v.decorative()
@@ -588,7 +597,7 @@ fn nav_foot(mut v: ui.slab.View<Act>, s: Shell, k: Look) {
     }
     let command = cap_title("⌘")
     let cell = v.col("settings", .Fill, .Fixed(NAV_ROW), 0.0)
-    let row = NavRow { label: "Settings", glyph: "gearshape", current: s.prefs_open }
+    let row = NavRow { label: "Settings", glyph: "gearshape", current: s.prefs_open, foot_corner: true }
     nav_row(mut v, s, k, row, "${command} ,", 0u8, Act.PrefsOpen)
     v.end(move cell)
     v.end(move foot)
