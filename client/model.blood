@@ -416,6 +416,10 @@ pub struct Draft {
     unattached: Unattached = Unattached {}
     /// Optional follow-up reminder time (UTC ms) selected while composing (0 = none).
     follow_ms: i64 = 0
+    /// Earlier messages of this draft's conversation, shown below the composer (local patch).
+    history: Vec<Message> = []
+    /// The conversation `history` was asked for, so one read is kept.
+    history_thread: str = ""
 }
 
 /// A message asked for while the composer's one draft could not make room yet (its last
@@ -674,6 +678,8 @@ pub enum ReqKind {
     DraftRows { account: str }
     /// Open drafts of the conversation on screen for its in-thread draft card (local patch).
     ReaderDrafts { account: str, conversation: str }
+    /// The earlier messages of the conversation a draft is answering, shown in the composer (local patch).
+    DraftHistory { account: str, conversation: str }
     /// The outbox and Send later (outgoing.blood): one ask, written by `out_command`.
     Out { ask: OutAsk }
     /// DiscoverAccount for the address being added (setup.blood). Only the address travels.

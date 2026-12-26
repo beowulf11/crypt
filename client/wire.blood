@@ -54,6 +54,7 @@ fn wire_duplicate(a: ReqKind, b: ReqKind) -> bool {
         }
         .DraftRows { account } => b is .DraftRows { account: other } && account == other
         .ReaderDrafts { account, conversation } => b is .ReaderDrafts { account: other, conversation: same } && account == other && conversation == same
+        .DraftHistory { account, conversation } => b is .DraftHistory { account: other, conversation: same } && account == other && conversation == same
         .SaveDraft => b is .SaveDraft
         .ContinueDraft { account, entry, .. } => {
             if b is .ContinueDraft { account: other, entry: same, .. } { return account == other && entry == same }
@@ -331,6 +332,8 @@ pub fn wire_command(s: Shell, r: Req) -> str {
         .UndoDiscard { id, revision } => "{\"UndoDiscardDraft\":{\"id\":${std.json.encode(id)},\"revision\":${revision}}}"
         .DraftRows { account } => "{\"DraftRows\":{\"account\":${wire_optional(account)},\"limit\":500}}"
         .ReaderDrafts { account, .. } => "{\"DraftRows\":{\"account\":${wire_optional(account)},\"limit\":500}}"
+        .DraftHistory { account, conversation } =>
+            "{\"ReaderWithBodies\":{\"key\":{\"account\":${std.json.encode(account)},\"id\":${std.json.encode(conversation)}},\"after\":null,\"bodies\":null}}"
         .Out { ask } => out_command(s, ask)
         .Discover { address, .. } => setup_discover_command(address)
         .ContinueDraft { account, entry, .. } => continue_command(account, entry)
@@ -371,6 +374,9 @@ fn wire_retired(mut s: Shell, r: Req) -> bool {
     }
     if r.kind is .ReaderDrafts { account, conversation } {
         return !s.reader.open || s.reader.key.account != account || s.reader.key.id != conversation
+    }
+    if r.kind is .DraftHistory { account, conversation } {
+        return !s.draft.open || s.draft.account != account || s.draft.thread != conversation
     }
     if r.kind is .TaskPage { generation, .. } { return !plan_live(s, generation) }
     if r.kind is .Discover { address, account, smtp } {
@@ -425,7 +431,7 @@ pub fn wire_is_read(kind: ReqKind) -> bool {
         .Directory | .View { .. } | .Search { .. } | .ServerQuery { .. } | .Reader { .. }
         | .FindHere { .. } | .Hydrate { .. } | .Pictures { .. } | .CheckMail
         | .InboxCheck { .. } | .Foreground { .. } | .Network { .. } | .People { .. }
-        | .TaskPage { .. } | .FolderRead { .. } | .DraftRows { .. } | .ReaderDrafts { .. } | .Discover { .. }
+        | .TaskPage { .. } | .FolderRead { .. } | .DraftRows { .. } | .ReaderDrafts { .. } | .DraftHistory { .. } | .Discover { .. }
         | .LaterPage { .. } | .LaterNames { .. } | .Files { .. } | .Look { .. }
         | .Beacon { .. } | .Jump { .. } | .DateJump { .. } | .Know { .. }
         | .ExportVcard | .PickSearch { .. } | .Find { .. } | .GetDraft { .. }
@@ -1126,6 +1132,10 @@ fn wire_adopt(mut s: Shell, d: std.json.Value) -> bool {
     s.draft.mode = wire_draft_mode(word(d, "mode"), s.draft.mode)
     s.draft.quote = word(d, "quote")
     s.draft.thread = word(d, "thread")
+    if s.draft.thread != "" && s.draft.history_thread != s.draft.thread {
+        s.draft.history_thread = s.draft.thread.clone()
+        request(mut s, .DraftHistory { account: s.draft.account.clone(), conversation: s.draft.thread.clone() })
+    }
     s.draft.other_version = word(d, "other_version")
     s.draft.status = if s.draft.dirty { "" } else { wire_status(field(d, "server")) }
     s.draft.busy = false
@@ -1264,6 +1274,28 @@ fn wire_submission(mut s: Shell, data: std.json.Value) -> bool {
     s.say(notice, .Quiet, "Undo", .UndoSend, std.num.min<u64>(15000, std.num.max<u64>(3000, hold)))
     // The reply is in its ordinary hold: its own conversation may be marked done now.
     if done { rd_queued(mut s, data) }
+    true
+}
+
+/// The earlier messages of the conversation a draft answers, for the history under the
+/// composer (local patch). Read-only: it never changes any message's read state.
+fn wire_draft_history(mut s: Shell, page: std.json.Value, packed: std.json.Value) -> bool {
+    let key = Key { account: s.draft.account.clone(), id: s.draft.thread.clone() }
+    let named = wire_key(field(page, "key"))
+    if !named.none() && !named.same(key) { return false }
+    let data = field(page, "messages")
+    let messages: Vec<Message> = []
+    for i in 0..length(data) {
+        let msg = wire_message(wire_at(data, i), s.clock)
+        if msg.id == "" { continue }
+        messages.push(move msg)
+    }
+    messages.sort_by(|a: Message, b: Message| -> Ordering {
+        if a.date_ms < b.date_ms { .Less }
+        else if a.date_ms > b.date_ms { .Greater }
+        else { .Equal }
+    })
+    s.draft.history = move messages
     true
 }
 
@@ -1481,6 +1513,16 @@ fn wire_answer(mut s: Shell, kind: ReqKind, tag: str, data: std.json.Value) -> b
             if tag == "Reader" { return wire_reader(mut s, key, data, std.json.Value.Null) }
             if tag != "ReaderWithBodies" { return false }
             return wire_reader(mut s, key, field(data, "page"), data)
+        }
+        .DraftHistory { account, conversation } => {
+            if !object { return false }
+            if tag == "Reader" {
+                if !s.draft.open || s.draft.account != account || s.draft.thread != conversation { return false }
+                return wire_draft_history(mut s, data, std.json.Value.Null)
+            }
+            if tag != "ReaderWithBodies" { return false }
+            if !s.draft.open || s.draft.account != account || s.draft.thread != conversation { return false }
+            return wire_draft_history(mut s, field(data, "page"), data)
         }
         .FindHere { key } => {
             if tag != "ConversationMatches" || !(data is .List { .. }) { return false }
@@ -2041,6 +2083,7 @@ fn wire_failed(mut s: Shell, r: Req, err: std.json.Value) {
         .ReaderDrafts { .. } => {
             s.reader.drafts.clear()
         }
+        .DraftHistory { .. } => ()
         .Out { ask } => {
             og_failed(mut s, ask, err)
             return
