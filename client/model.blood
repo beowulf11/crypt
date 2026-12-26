@@ -420,6 +420,8 @@ pub struct Draft {
     history: Vec<Message> = []
     /// The conversation `history` was asked for, so one read is kept.
     history_thread: str = ""
+    /// Where the composer page is scrolled, mirrored for the editor's window rect (local patch).
+    scroll_y: f32 = 0.0
 }
 
 /// A message asked for while the composer's one draft could not make room yet (its last

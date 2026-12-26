@@ -24,11 +24,10 @@ const CMP_SEND_H: f32 = 34.0
 const CMP_OVER_SUBJECT: f32 = 8.0
 const CMP_UNDER_SUBJECT: f32 = 6.0
 const CMP_OVER_FOOT: f32 = 12.0
-/// The conversation read under the draft while answering it: the air over it, and the
-/// least and most room it takes from the message.
+/// The conversation read under the draft while answering it: the air over it.
 const CMP_HISTORY_AIR: f32 = 14.0
-const CMP_HISTORY_MIN: f32 = 96.0
-const CMP_HISTORY_MAX: f32 = 300.0
+/// Air under the scrolling page, above the fixed foot.
+const CMP_PAGE_BOTTOM: f32 = 12.0
 /// The quoted message's start under the body: the air over it and the most lines of it.
 const CMP_QUOTE_AIR: f32 = 10.0
 const CMP_QUOTE_LINES: u64 = 3
@@ -49,12 +48,10 @@ struct CmpPlan {
     /// From the tray's edge to the page's words, and the rows' label column.
     side: f32
     names: f32
-    /// The quiet rows the page has room for: the sender's address, lines of the quoted message.
+    /// The quiet rows the page has: the sender's address, lines of the quoted message.
     from: bool
     quote: u64
-    /// The height of the earlier-messages view under the message, 0 when none shows.
-    history: f32
-    /// The message's text column in window points.
+    /// The message's text column in window points (its height grows with its text).
     body: ui.Rect
 }
 
@@ -70,29 +67,15 @@ fn cmp_plan(s: Shell, m: Metrics) -> CmpPlan {
     let bcc: f32 = if s.draft.bcc_open { CMP_ADDRESS_H } else { 0.0 }
     let over = CMP_TOP + 2.0 * CMP_ADDRESS_H + bcc
     let under = CMP_OVER_SUBJECT + CMP_SUBJECT_H + CMP_UNDER_SUBJECT
-    let free = ui.nonneg_f32(m.tray.h - over - under - draft_files_h(s) - CMP_OVER_FOOT - CMP_SEND_H - CMP_FOOT)
-    let from = s.draft.from.len() > 0 && free >= CMP_BODY_MIN + CMP_FROM_H
+    let from = s.draft.from.len() > 0
     let sender: f32 = if from { CMP_FROM_H } else { 0.0 }
-    free = free - sender
-    // While a reply is open, its earlier messages read under the message. The editor keeps
-    // at least its four lines; the history takes what is left, up to a comfortable height.
-    let history: f32 = 0.0
-    if s.draft.history.len() > 0 && free >= CMP_BODY_MIN + CMP_HISTORY_AIR + CMP_HISTORY_MIN {
-        let want = std.num.min<f32>(CMP_HISTORY_MAX, ui.nonneg_f32(free * 0.42))
-        history = std.num.min<f32>(std.num.max<f32>(CMP_HISTORY_MIN, want), ui.nonneg_f32(free - CMP_BODY_MIN - CMP_HISTORY_AIR))
-        free = ui.nonneg_f32(free - history - CMP_HISTORY_AIR)
-    }
-    let quote: u64 = 0
-    if history == 0.0 && s.draft.quote.len() > 0 {
-        let lines = cmp_quote_lines(s).len()
-        let tall = CMP_QUOTE_AIR + lines.to_f32() * LH_ROW
-        if lines > 0 && free >= CMP_BODY_MIN + tall {
-            quote = lines
-            free = free - tall
-        }
-    }
-    let body = ui.Rect.new(m.tray.x + side, m.tray.y + over + sender + under, ui.nonneg_f32(m.tray.w - 2.0 * side), free)
-    CmpPlan { side, names, from, quote, history, body }
+    // A reply's quoted history is read in full under the message (local patch); the short
+    // quote just under the body is only for drafts with no earlier messages loaded.
+    let quote: u64 = if s.draft.history.len() == 0 && s.draft.quote.len() > 0 { cmp_quote_lines(s).len() } else { 0 }
+    let body_h = std.num.max<f32>(CMP_BODY_MIN, scribe.content_h(s.draft.body))
+    let top = m.tray.y + over + sender + under - s.draft.scroll_y
+    let body = ui.Rect.new(m.tray.x + side, top, ui.nonneg_f32(m.tray.w - 2.0 * side), body_h)
+    CmpPlan { side, names, from, quote, body }
 }
 
 /// Where the message's editor stands, in window points: its text column, as the page declares
@@ -105,7 +88,9 @@ pub fn draw_compose(s: Shell, m: Metrics, mut v: ui.slab.View<Act>) {
     let k = s.look()
     let plan = cmp_plan(s, m)
     let page = v.col("compose", .Fill, .Fill, 0.0)
-    v.pad(insets(ui.nonneg_f32(plan.side - CMP_INSET), CMP_TOP, plan.side, CMP_FOOT))
+    let scroll = v.scroll("scroll", .Fill, .Fill, 0.0)
+    let sheet = v.col("sheet", .Fill, .Hug, 0.0)
+    v.pad(insets(ui.nonneg_f32(plan.side - CMP_INSET), CMP_TOP, plan.side, CMP_PAGE_BOTTOM))
 
     let to_row = v.aligned("to_row", .Fill, .Fixed(CMP_ADDRESS_H), 0.0, .Center)
     cmp_name(k, "To", plan.names, mut v)
@@ -135,29 +120,32 @@ pub fn draw_compose(s: Shell, m: Metrics, mut v: ui.slab.View<Act>) {
     cmp_plain(if s.draft.subject.value.len() == 0 { k.faint } else { k.text }, mut v)
     v.spacer("under_subject", .Fill, .Fixed(CMP_UNDER_SUBJECT))
 
-    // The message: the editor's own column, on the rows' text edge, exactly `plan.body`.
+    // The message: the editor grows with what it holds, so the whole page scrolls as one.
     let room = v.col("body", .Fill, .Fixed(plan.body.h), 0.0)
     v.pad(insets(CMP_INSET, 0.0, 0.0, 0.0))
     scribe.draw(mut v, s.draft.body, plan.body.w, k.dark, s.in_body)
     v.end(move room)
 
-    if plan.history > 0.0 { cmp_history(s, k, plan.history, mut v) }
+    if s.draft.history.len() > 0 { cmp_history(s, k, mut v) }
     if plan.quote > 0 { cmp_quote(s, k, plan.quote, mut v) }
     draw_draft_files(s, k, plan.body.w, mut v)
-    v.spacer("over_foot", .Fill, .Fixed(CMP_OVER_FOOT))
-    cmp_foot(s, k, mut v)
+    v.end(move sheet)
+    v.end(move scroll)
+    cmp_foot(s, k, plan.side, mut v)
     v.end(move page)
 }
 
 /// The To, Cc, Bcc and Subject fields' identities (the "compose" column, then the keys down to
 /// each), the editor's (no control of the window: the name `focus_next` and `focus` use for
 /// it) and Send's.
-pub fn fid_to() -> ui.Id { tray_id().child("compose").child("to_row").child("to") }
-pub fn fid_cc() -> ui.Id { tray_id().child("compose").child("cc_row").child("cc") }
-pub fn fid_bcc() -> ui.Id { tray_id().child("compose").child("bcc_row").child("bcc") }
-pub fn fid_subject() -> ui.Id { tray_id().child("compose").child("subject") }
-pub fn fid_body() -> ui.Id { tray_id().child("compose").child("body").child("scribe") }
-pub fn fid_send() -> ui.Id { tray_id().child("compose").child("foot").child("send") }
+pub fn cmp_scroll_id() -> ui.Id { tray_id().child("compose").child("scroll") }
+fn cmp_sheet_id() -> ui.Id { cmp_scroll_id().child("sheet") }
+pub fn fid_to() -> ui.Id { cmp_sheet_id().child("to_row").child("to") }
+pub fn fid_cc() -> ui.Id { cmp_sheet_id().child("cc_row").child("cc") }
+pub fn fid_bcc() -> ui.Id { cmp_sheet_id().child("bcc_row").child("bcc") }
+pub fn fid_subject() -> ui.Id { cmp_sheet_id().child("subject") }
+pub fn fid_body() -> ui.Id { cmp_sheet_id().child("body").child("scribe") }
+pub fn fid_send() -> ui.Id { tray_id().child("compose").child("footwrap").child("foot").child("send") }
 
 /// A row's name in the label column ("To", "Cc", "Bcc").
 fn cmp_name(k: Look, words: str, width: f32, mut v: ui.slab.View<Act>) {
@@ -234,9 +222,8 @@ fn cmp_quote_lines(s: Shell) -> Vec<str> {
 /// The earlier messages of the conversation being answered, in a quiet scroll view under
 /// the message: read-only cards, in the order they were sent, so context stays in sight
 /// while the reply is written (local patch).
-fn cmp_history(s: Shell, k: Look, height: f32, mut v: ui.slab.View<Act>) {
+fn cmp_history(s: Shell, k: Look, mut v: ui.slab.View<Act>) {
     v.spacer("history_air", .Fill, .Fixed(CMP_HISTORY_AIR))
-    let list = v.scroll("history", .Fill, .Fixed(height), 0.0)
     for i in 0..s.draft.history.len() {
         if i > 0 { v.spacer("air", .Fill, .Fixed(8.0)) }
         let wrap = v.col_ix(i, .Fill, .Hug, 0.0)
@@ -262,7 +249,6 @@ fn cmp_history(s: Shell, k: Look, height: f32, mut v: ui.slab.View<Act>) {
         v.end(move card)
         v.end(move wrap)
     }
-    v.end(move list)
 }
 
 /// What the reply quotes, a tone back under the body: it goes with the message as it is.
@@ -346,7 +332,7 @@ fn cmp_file_key(mut v: ui.slab.View<Act>, s: Shell, k: Look, key: str, glyph: st
 
 /// The attachments' list (its scroll view), and the key of its row `row` that moves that
 /// row's file down (`later`) or up.
-fn fid_files() -> ui.Id { tray_id().child("compose").child("attachments") }
+fn fid_files() -> ui.Id { cmp_sheet_id().child("attachments") }
 fn fid_file_key(row: u64, later: bool) -> ui.Id {
     fid_files().index(row).child("file").child("order").child(if later { "later" } else { "earlier" }).child("go")
 }
@@ -424,7 +410,10 @@ fn cmp_status(s: Shell) -> str {
 
 /// The page's foot: the one solid action with its keys, Discard, and the draft's status at
 /// the row's end.
-fn cmp_foot(s: Shell, k: Look, mut v: ui.slab.View<Act>) {
+fn cmp_foot(s: Shell, k: Look, side: f32, mut v: ui.slab.View<Act>) {
+    v.spacer("over_foot", .Fill, .Fixed(CMP_OVER_FOOT))
+    let outer = v.col("footwrap", .Fill, .Hug, 0.0)
+    v.pad(insets(ui.nonneg_f32(side - CMP_INSET), 0.0, side, CMP_FOOT))
     let foot = v.aligned("foot", .Fill, .Fixed(CMP_SEND_H), 6.0, .Center)
     v.pad(insets(CMP_INSET, 0.0, 0.0, 0.0))
     let sending = s.may_send(s.draft.account)
@@ -443,4 +432,5 @@ fn cmp_foot(s: Shell, k: Look, mut v: ui.slab.View<Act>) {
         if s.draft.fault.len() > 0 { k.bad } else { k.faint })
     v.end(move status)
     v.end(move foot)
+    v.end(move outer)
 }

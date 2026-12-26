@@ -233,7 +233,12 @@ fn body_layout(mut s: Shell, m: Metrics, mut sh: ui.WindowShell) needs { ui.Wind
     let at = cmp_body_rect(s, m)
     scribe.set_font(mut s.draft.body, PT_BODY, ui_face(ui.FACE_REGULAR), LH_BODY)
     scribe.set_placeholder(mut s.draft.body, "Write your message")
-    scribe.layout(mut s.draft.body, mut sh, at.x, at.y, at.w, at.h)
+    // The composer page scrolls as one: the editor grows to its text's own height and the
+    // page's scroll moves it, so no wheel is trapped inside the message.
+    let tall = std.num.max<f32>(CMP_BODY_MIN, scribe.content_h(s.draft.body))
+    scribe.layout(mut s.draft.body, mut sh, at.x, at.y, at.w, tall)
+    let fresh = std.num.max<f32>(CMP_BODY_MIN, scribe.content_h(s.draft.body))
+    if fresh != tall { scribe.layout(mut s.draft.body, mut sh, at.x, at.y, at.w, fresh) }
 }
 
 /// One event to the editor. True when the editor used it. A change to its text is a change to
@@ -358,7 +363,12 @@ pub fn prepare(mut s: Shell, mut w: ui.slab.Window<Act>, mut sh: ui.WindowShell)
     }
     // The editor stands where the page draws it before anything gives it the keys, so the
     // input method's place is right from the first.
-    if s.draft.open { body_layout(mut s, m, mut sh) }
+    if s.draft.open {
+        s.draft.scroll_y = w.eph.scroll_at(cmp_scroll_id(), w.now_ns).x
+        body_layout(mut s, m, mut sh)
+    } else {
+        s.draft.scroll_y = 0.0
+    }
     // An attachment's row the model asked for is brought into sight and may take the keys
     // (compose.blood): before the keys are settled, so its key is on screen to take them.
     if files_follow(mut s, mut w) { dirty = true }
@@ -501,8 +511,9 @@ pub fn host_input(mut s: Shell, mut w: ui.slab.Window<Act>, mut sh: ui.WindowShe
         let m = metrics(s)
         // The pointer as this file last saw it: the editor keeps the moves that drag its selection.
         if body_under(s, m, s.pointer_x, s.pointer_y) {
-            // The page behind the message doesn't scroll: the wheel is the editor's to its ends.
-            let _ = body_feed(mut s, mut w, mut sh, ev)
+            // The composer is one scrolling page; its editor grows with the message.
+            w.input(mut s, ui.slab.Input.Wheel { x, y, dy, dx: 0.0 - ev.a.to_f32() / 16.0 })
+            if s.draft.open { s.draft.scroll_y = w.eph.scroll_at(cmp_scroll_id(), w.now_ns).x }
             return true
         }
         if shelf_under(s, m, x, y) {
@@ -517,6 +528,7 @@ pub fn host_input(mut s: Shell, mut w: ui.slab.Window<Act>, mut sh: ui.WindowShe
             return true
         }
         w.input(mut s, ui.slab.Input.Wheel { x, y, dy, dx: 0.0 - ev.a.to_f32() / 16.0 })
+        if s.draft.open { s.draft.scroll_y = w.eph.scroll_at(cmp_scroll_id(), w.now_ns).x }
         return true
     }
     if ev.kind == ui.EV_DOWN {
