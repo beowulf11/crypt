@@ -212,7 +212,43 @@ fn rd_thread(s: Shell, k: Look, measure: f32, mut v: ui.slab.View<Act>) {
             i = j
         }
     }
+    if s.reader.drafts.len() > 0 {
+        v.spacer("draft_air", .Fill, .Fixed(22.0))
+        for i in 0..s.reader.drafts.len() {
+            if i > 0 { v.spacer("draft_gap", .Fill, .Fixed(10.0)) }
+            rd_draft(s, k, s.reader.drafts[i], i, mut v)
+        }
+    }
     if rd_can_answer(s) { rd_foot(s, k, mut v) }
+}
+
+/// A saved draft waiting in the conversation: a quiet reply card under the last message, with
+/// who and when, subject, its first words and the way to pick it up in the composer.
+fn rd_draft(s: Shell, k: Look, d: DraftRow, index: u64, mut v: ui.slab.View<Act>) {
+    let cell = v.col("draft-${index}", .Fill, .Hug, 0.0)
+    v.pad(insets(RD_BLEED, 0.0, RD_BLEED, 0.0))
+    let box = v.col("card", .Fill, .Hug, 0.0)
+    v.style(ui.slab.Style {
+        fill_color: .Some(k.lift), border_w: 1.0, border_color: .Some(k.key_edge), radius: R_SHEET_ROW
+    })
+    v.pad(insets(14.0, 12.0, 14.0, 12.0))
+    let top = v.aligned("top", .Fill, .Hug, 8.0, .Baseline)
+    line(mut v, "kind", "Draft", .Hug, LH_ROW, font(PT_META, ui.FACE_SEMIBOLD), k.muted)
+    if d.to.len() > 0 { line(mut v, "to", "to ${d.to}", .Fill, LH_ROW, font(PT_META, ui.FACE_REGULAR), k.faint) }
+    else { v.spacer("who_gap", .Fill, .Fixed(1.0)) }
+    if d.when.len() > 0 { line(mut v, "when", d.when, .Hug, LH_ROW, font(PT_META, ui.FACE_REGULAR), k.faint) }
+    v.end(move top)
+    v.spacer("gap1", .Fill, .Fixed(4.0))
+    let subject = if d.subject.len() == 0 { "(No subject)" } else { d.subject }
+    line(mut v, "subject", subject, .Fill, LH_ROW, font(PT_CONTROL, ui.FACE_MEDIUM), k.text)
+    if d.preview.len() > 0 {
+        v.spacer("gap2", .Fill, .Fixed(4.0))
+        line(mut v, "preview", first_words(d.preview, 240), .Fill, LH_CONTROL, font(PT_CONTROL, ui.FACE_REGULAR), k.muted)
+    }
+    v.spacer("gap3", .Fill, .Fixed(10.0))
+    let _ = key_button_in(mut v, "open-${index}", "Open draft", 30.0, s, k, Act.ReaderDraftOpen { index })
+    v.end(move box)
+    v.end(move cell)
 }
 
 /// The line between a long run's first and last folded message: how many more there are, and

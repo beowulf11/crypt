@@ -35,13 +35,14 @@ priv const MCPX_PAGES_MAX: u64 = 200
 pub fn mcp_extra_defs(mut out: post.Out) {
     // --- Read tools (8) ---
     mcpc_open(mut out, "read_message", "Read one message",
-        "Read one message without marking it read. Use account, conversation and message from search_messages or read_conversation. Returns crypt_url, plain text, recipients, stored Message-ID, Reply-To, List-Unsubscribe and Delivered-To, attachment part IDs, and optionally HTML.")
-    mcpc_pstr(mut out, "account", "", "Account id from list_accounts or search_messages.")
-    mcpc_pstr(mut out, "conversation", "", "Conversation id from list_conversations or search_messages.")
-    mcpc_pstr(mut out, "message", "", "Message id from read_conversation or search_messages.")
+        "Read one message without marking it read. Identify it either by account, conversation and message from search_messages or read_conversation, or by a copied Crypt message link (inbox://mail/...) from Copy message link; pass exactly one form. Returns crypt_url, plain text, recipients, stored Message-ID, Reply-To, List-Unsubscribe and Delivered-To, attachment part IDs, and optionally HTML.")
+    mcpc_pstr(mut out, "account", "", "Account id from list_accounts or search_messages. Required with conversation and message unless link is provided.")
+    mcpc_pstr(mut out, "conversation", "", "Conversation id from list_conversations or search_messages. Required with account and message unless link is provided.")
+    mcpc_pstr(mut out, "message", "", "Message id from read_conversation or search_messages. Required with account and conversation unless link is provided.")
+    mcpc_pstr(mut out, "link", "", "A copied Crypt message link (inbox://mail/... with a message part). Replaces account, conversation and message.")
     mcpc_pbool(mut out, "include_html", true, "Include the raw HTML body (truncated to max_chars) when present.")
     mcpc_pint(mut out, "max_chars", true, 1, true, 100_000, "Maximum characters of text (and HTML if requested), default 50000.")
-    mcpc_close(mut out, ["account", "conversation", "message"], "Mail", "read", false, false)
+    mcpc_close(mut out, [], "Mail", "read", false, false)
 
     mcpc_open(mut out, "list_identities", "List sender identities",
         "List configured From addresses, their account IDs, and which addresses are verified and default. Optionally limit to one account.")
@@ -236,7 +237,7 @@ priv fn mcpx_find_message(tx: std.sync.Sink<Work>, rx: std.sync.Channel<MailEven
         } else {
             "{\"ReaderEarlier\":{\"key\":${key_json},\"before\":${std.json.encode(cursor)}}}"
         }
-        let ok = match mcpc_ask(tx, rx, cmd) { .Ok(v) => v, .Err(e) => return .Err(e) }
+        let ok = match mcpc_ask_invalid(tx, rx, cmd, "This conversation isn't available in this profile. Check the conversation id or copied Crypt link.") { .Ok(v) => v, .Err(e) => return .Err(e) }
         let page = field(ok, "Reader")
         let title = wire_string(field(page, "title"))
         let msgs = field(page, "messages")
@@ -842,14 +843,31 @@ priv fn mcpx_parse_b64_arg(args: std.json.Value, name: str, max_b64: u64) -> Res
 
 priv fn mcpx_read_message(tx: std.sync.Sink<Work>, rx: std.sync.Channel<MailEvent>,
     policy: AgentPolicy, args: std.json.Value) -> McpCall {
-    if !mcpc_only(args, ["account", "conversation", "message", "include_html", "max_chars"]) {
+    if !mcpc_only(args, ["account", "conversation", "message", "link", "include_html", "max_chars"]) {
         return .Invalid { sentence: "Unknown argument for read_message." }
     }
-    let .Some(account) = mcpc_str(args, "account", 1024) else { return .Invalid { sentence: "account must be a string." } }
-    let .Some(conv) = mcpc_str(args, "conversation", 1024) else { return .Invalid { sentence: "conversation must be a string." } }
-    let .Some(msg_id) = mcpc_str(args, "message", 1024) else { return .Invalid { sentence: "message must be a string." } }
-    if account.len() == 0 || conv.len() == 0 || msg_id.len() == 0 {
-        return .Invalid { sentence: "account, conversation, and message are required." }
+    let .Some(raw_account) = mcpc_str(args, "account", 1024) else { return .Invalid { sentence: "account must be a string." } }
+    let .Some(raw_conv) = mcpc_str(args, "conversation", 1024) else { return .Invalid { sentence: "conversation must be a string." } }
+    let .Some(raw_msg) = mcpc_str(args, "message", 1024) else { return .Invalid { sentence: "message must be a string." } }
+    let .Some(link) = mcpc_str(args, "link", MAIL_LINK_MAX) else { return .Invalid { sentence: "link must be a string." } }
+    let account: str = raw_account.clone()
+    let conv: str = raw_conv.clone()
+    let msg_id: str = raw_msg.clone()
+    if link != "" {
+        if raw_account.len() > 0 || raw_conv.len() > 0 || raw_msg.len() > 0 {
+            return .Invalid { sentence: "Pass either link or account, conversation, and message, not both." }
+        }
+        let .Some(cite) = mail_link_parse(link) else {
+            return .Invalid { sentence: "link is not a valid Crypt mail link. Copy it with Copy message link; it begins with inbox://mail/ and has no surrounding text." }
+        }
+        if cite.message == "" {
+            return .Invalid { sentence: "link names a conversation, not a message. Use read_conversation with link, or pass account, conversation, and message." }
+        }
+        account = cite.key.account.clone()
+        conv = cite.key.id.clone()
+        msg_id = cite.message.clone()
+    } else if account.len() == 0 || conv.len() == 0 || msg_id.len() == 0 {
+        return .Invalid { sentence: "account, conversation, and message are required unless link is provided." }
     }
     let .Some(include_html) = mcpc_bool(args, "include_html", false) else {
         return .Invalid { sentence: "include_html must be a boolean." }

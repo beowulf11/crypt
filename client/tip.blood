@@ -1,0 +1,223 @@
+/// Icon-key tooltips (local patch). The client's icon-only keys already carry their
+/// accessible name through `pane_hit`'s `describe`; this reads that name and the key's
+/// presented box from the frame the pointer is resting on, waits a short dwell, and draws
+/// one quiet chip in `pane_overlays`. It is state on `Shell` (model.blood `Tip`), stepped by
+/// `prepare` for hover/geometry and by `clock` for the dwell and the short fade.
+namespace crypt
+
+/// How long the pointer rests on a key before its label shows, and how long the chip fades in.
+const TIP_DELAY_MS: u64 = 480
+const TIP_FADE_MS: u64 = 120
+/// The chip's height, side padding, gap under the key and widest measure.
+const TIP_H: f32 = 24.0
+const TIP_PAD_X: f32 = 9.0
+const TIP_GAP: f32 = 6.0
+const TIP_MAX: f32 = 320.0
+
+/// Empties the visible tooltip and its dwell, leaving `dismissed` as it is.
+fn tip_clear(mut t: Tip) {
+    t.id = ui.NO_KEY
+    t.since_ms = 0
+    t.shown_ms = 0
+    t.on = false
+    t.label = ""
+    t.x = 0.0
+    t.y = 0.0
+    t.w = 0.0
+    t.h = 0.0
+}
+
+/// Hides any tooltip, and keeps the hovered key quiet until the pointer leaves it. True when
+/// something was showing or waiting (so the window must be redrawn).
+pub fn tip_reset(mut s: Shell, hover: ui.Id) -> bool {
+    let was = s.tip.on || s.tip.id != ui.NO_KEY || s.tip.label.len() > 0
+    if !hover.is_none() { s.tip.dismissed = hover }
+    tip_clear(mut s.tip)
+    was
+}
+
+/// The accessible label and presented box of `id` when it is an icon-only button: a button
+/// whose box holds a drawn glyph (an SF Symbol or a canvas mark) and no words, with a name
+/// from `describe`. Labels on worded buttons are already in sight, so they get none.
+fn tip_target(w: ui.slab.Window<Act>, id: ui.Id) -> Option<(ui.Rect, str)> {
+    let sn = std.num.min<u64>(w.slab.shown.id.len(), w.slab.shown.presented.len())
+    let dn = w.slab.v.decl.id.len()
+    if sn == 0 || dn == 0 { return Option.None }
+    let si: u64 = sn
+    for i in 0..sn {
+        if w.slab.shown.id[i] == id { si = i; break }
+    }
+    if si >= sn { return Option.None }
+    let di: u64 = dn
+    for i in 0..dn {
+        if w.slab.v.decl.id[i] == id { di = i; break }
+    }
+    if di >= dn { return Option.None }
+    if !(w.slab.v.decl.kind[di] is ui.slab.Kind.Button) { return Option.None }
+    let r = w.slab.shown.presented[si]
+    if !(r.w > 0.0 && r.h > 0.0) { return Option.None }
+    // `hit` declares the press target first and its art as a sibling under the key's own box,
+    // so look at that box: an icon key has a drawn glyph there and no words, while a worded
+    // row, tab or labelled button has text beside its target.
+    let p = w.slab.v.decl.parent[di]
+    if p == ui.NO_NODE { return Option.None }
+    let p = p.to_u64()
+    if p >= dn { return Option.None }
+    let end = std.num.min<u64>(w.slab.v.decl.end[p].to_u64(), dn)
+    if di >= end { return Option.None }
+    let mut icon = false
+    let mut words = false
+    for j in p..end {
+        if w.slab.v.decl.kind[j] is ui.slab.Kind.Icon { icon = true }
+        else if w.slab.v.decl.kind[j] is ui.slab.Kind.Text && w.slab.v.decl.text_len[j] > 0 { words = true }
+    }
+    if !icon {
+        for c in w.slab.v.decl.canvases {
+            let node = c.node.to_u64()
+            if node >= p && node < end { icon = true; break }
+        }
+    }
+    if !icon || words { return Option.None }
+    let va: u32 = 0
+    let vl: u32 = 0
+    for mk in w.slab.v.decl.marks {
+        if mk.node.to_u64() == di && mk.value_len > 0u32 {
+            va = mk.value_at
+            vl = mk.value_len
+        }
+    }
+    if vl == 0u32 { return Option.None }
+    let all = w.slab.v.decl.bytes.view_of()
+    let lo = va.to_u64()
+    let hi = lo + vl.to_u64()
+    if hi > all.len() { return Option.None }
+    let label = std.text.from_utf8_slice(all[lo..hi]) ?? ""
+    if label.len() == 0 { return Option.None }
+    Option.Some { value: (r, label) }
+}
+
+/// Follows the pointer and the frame on screen before each build. A new key starts a fresh
+/// dwell; leaving, pressing, a sheet or a key that moved off screen puts the tooltip away.
+/// True when what is drawn changed.
+pub fn tip_track(mut s: Shell, w: ui.slab.Window<Act>) -> bool {
+    let h = w.eph.hover
+    if h != s.tip.dismissed { s.tip.dismissed = ui.NO_KEY }
+    let now = s.clock.now_ms
+    let blocked = h.is_none() || w.eph.press != ui.NO_KEY || s.away || pane_sheet_up(s)
+    if blocked || h == s.tip.dismissed {
+        let had = s.tip.id != ui.NO_KEY || s.tip.on || s.tip.label.len() > 0
+        tip_clear(mut s.tip)
+        return had
+    }
+    match tip_target(w, h) {
+        Option.None => {
+            let had = s.tip.id != ui.NO_KEY || s.tip.on || s.tip.label.len() > 0
+            tip_clear(mut s.tip)
+            had
+        }
+        Option.Some { value: (r, label) } => {
+            if s.tip.id == h && s.tip.label == label {
+                let moved = s.tip.x != r.x || s.tip.y != r.y || s.tip.w != r.w || s.tip.h != r.h
+                if moved {
+                    s.tip.x = r.x
+                    s.tip.y = r.y
+                    s.tip.w = r.w
+                    s.tip.h = r.h
+                }
+                moved
+            } else {
+                s.tip.id = h
+                s.tip.since_ms = now
+                s.tip.shown_ms = 0
+                s.tip.on = false
+                s.tip.label = label
+                s.tip.x = r.x
+                s.tip.y = r.y
+                s.tip.w = r.w
+                s.tip.h = r.h
+                true
+            }
+        }
+    }
+}
+
+/// Every clock tick: raises the label once the pointer has rested long enough, and steps its
+/// short fade in. True when the frame should be painted again.
+pub fn tip_clock(mut s: Shell, now_ms: u64) -> bool {
+    if s.tip.on {
+        if s.tip.shown_ms != 0u64 {
+            if now_ms >= s.tip.shown_ms + TIP_FADE_MS {
+                s.tip.shown_ms = 0u64
+                return true
+            }
+            return true
+        }
+        return false
+    }
+    if s.tip.id != ui.NO_KEY && s.tip.label.len() > 0 && s.hover == s.tip.id
+        && now_ms >= s.tip.since_ms + TIP_DELAY_MS {
+        s.tip.on = true
+        s.tip.shown_ms = now_ms
+        return true
+    }
+    false
+}
+
+/// Whether the chip is still fading in (the host wakes soon and paints a frame).
+pub fn tip_animating(s: Shell) -> bool {
+    s.tip.on && s.tip.shown_ms != 0u64 && s.clock.now_ms < s.tip.shown_ms + TIP_FADE_MS
+}
+
+/// How long the host may wait before the pending dwell's label is due.
+pub fn tip_wait(s: Shell, most: u64) -> u64 {
+    if !s.tip.on && s.tip.id != ui.NO_KEY && s.tip.label.len() > 0 && s.hover == s.tip.id {
+        let due = s.tip.since_ms + TIP_DELAY_MS
+        if s.clock.now_ms >= due { return 1u64 }
+        return std.num.min<u64>(most, due - s.clock.now_ms)
+    }
+    most
+}
+
+/// The chip's opacity: 0 before it shows, easing to 1 over `TIP_FADE_MS`, then settled.
+fn tip_alpha(s: Shell) -> f32 {
+    if !s.tip.on { return 0.0 }
+    if s.tip.shown_ms == 0u64 { return 1.0 }
+    if s.clock.now_ms <= s.tip.shown_ms { return 0.0 }
+    let age = s.clock.now_ms - s.tip.shown_ms
+    if age >= TIP_FADE_MS { return 1.0 }
+    let x = age.to_f32() / TIP_FADE_MS.to_f32()
+    x * (2.0 - x)
+}
+
+/// The one tooltip, drawn last on the overlay layer: the float tier's neutral ground and
+/// hairline, rounded, over the key's own box (below it, else above it), clamped to the window.
+/// It takes no input and is decorative for VoiceOver (the key already carries the same name).
+pub fn pane_tip(s: Shell, k: Look, m: Metrics, mut v: ui.slab.View<Act>) {
+    let alpha = tip_alpha(s)
+    if !s.tip.on || s.tip.label.len() == 0 || alpha <= 0.0 { return }
+    let max_w = std.num.min<f32>(TIP_MAX, ui.nonneg_f32(m.width - 2.0 * GUTTER))
+    let room = ui.nonneg_f32(max_w - 2.0 * TIP_PAD_X)
+    let full = pane_guess_w(s.tip.label, PT_SMALL)
+    let shown = if full <= room { s.tip.label } else { middle_fit(s.tip.label, full, room) }
+    let w = std.num.min<f32>(max_w, std.num.max<f32>(pane_guess_w(shown, PT_SMALL) + 2.0 * TIP_PAD_X + 2.0, 36.0))
+    let x0 = s.tip.x + (s.tip.w - w) * 0.5
+    let x = std.num.max<f32>(GUTTER, std.num.min<f32>(x0, ui.nonneg_f32(m.width - GUTTER - w)))
+    let below = s.tip.y + s.tip.h + TIP_GAP
+    let above = s.tip.y - TIP_GAP - TIP_H
+    let y = if below + TIP_H <= m.height - GUTTER { below } else if above >= GUTTER { above } else { below }
+    let pos = v.col("tip", .Fill, .Fill, 0.0)
+    v.style(ui.slab.Style { overlay: true, blocks_input: false, fill_color: .Some(ui.Color.clear()) })
+    v.pad(insets(x, y, ui.nonneg_f32(m.width - x - w), 0.0))
+    let chip = v.aligned("chip", .Fixed(w), .Fixed(TIP_H), 0.0, .Center)
+    v.style(ui.slab.Style {
+        fill_color: .Some(k.float), border_w: 1.0, border_color: .Some(k.float_edge),
+        radius: R_KEY, clip_children: true,
+        shadow_blur: 10.0, shadow_dy: 3.0, shadow_alpha: if k.dark { 0.3 } else { 0.12 },
+        opacity: alpha
+    })
+    v.decorative()
+    v.text_box("words", shown, .Fill, .Hug, font_mid(PT_SMALL, ui.FACE_MEDIUM))
+    ink(mut v, k.text)
+    v.end(move chip)
+    v.end(move pos)
+}

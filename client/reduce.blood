@@ -28,7 +28,9 @@ fn red_read(mut s: Shell, key: Key, title: str) {
     s.reader.key = key.clone()
     s.reader.title = title.clone()
     s.reader.loading = true
+    s.reader.drafts.clear()
     request(mut s, .Reader { key: key.clone() })
+    request(mut s, .ReaderDrafts { account: key.account.clone(), conversation: key.id.clone() })
 }
 
 fn red_open(mut s: Shell) {
@@ -65,7 +67,8 @@ fn red_refresh(mut s: Shell) {
     }
     if s.reader.open {
         let key = s.reader.key.clone()
-        request(mut s, .Reader { key })
+        request(mut s, .Reader { key: key.clone() })
+        request(mut s, .ReaderDrafts { account: key.account.clone(), conversation: key.id.clone() })
     }
 }
 
@@ -687,6 +690,27 @@ fn red_begin(mut s: Shell, move ask: ComposeAsk) {
     red_begin_next(mut s)
 }
 
+/// Copy the conversation being read as a Crypt link (the reader's visible link button).
+fn red_copy_link(mut s: Shell) {
+    let key = if s.reader.open {
+        s.reader.key.clone()
+    } else if s.cursor_row() is .Some(i) {
+        s.rows[i].key.clone()
+    } else {
+        Key {}
+    }
+    if key.none() {
+        s.say("Open a conversation to copy its link", .Quiet, "", .Nothing, 3000)
+        return
+    }
+    let .Some(link) = mail_link(key, "") else {
+        s.say("Couldn’t copy this conversation’s link", .Warn, "", .Nothing, 3000)
+        return
+    }
+    s.copy_next = move link
+    s.say("Link copied", .Quiet, "", .Nothing, 2500)
+}
+
 fn red_compose(mut s: Shell) {
     let account = red_account(s)
     red_begin(mut s, ComposeAsk { mode: .New, account })
@@ -982,6 +1006,17 @@ fn red_get(mut s: Shell, id: str) {
 fn red_reopen(mut s: Shell) {
     let id = s.draft.last_id.clone()
     red_get(mut s, id)
+}
+
+/// A draft card in the open thread: pick up the saved local draft, or continue a provider one.
+fn red_reader_draft_open(mut s: Shell, index: u64) {
+    if index >= s.reader.drafts.len() { return }
+    let row = s.reader.drafts[index].clone()
+    if row.local {
+        red_get(mut s, row.id.clone())
+    } else {
+        continue_row(mut s, row)
+    }
 }
 
 /// A row of the Drafts list: this app's own draft opens again as it was saved, the provider's
@@ -1305,6 +1340,7 @@ pub fn reduce(mut s: Shell, act: Act) -> ui.Cmd<Act> {
         .DraftDiscard => red_discard(mut s)
         .DraftReopen => red_reopen(mut s)
         .DraftOpen { index } => red_draft_open(mut s, index)
+        .ReaderDraftOpen { index } => red_reader_draft_open(mut s, index)
         .DraftsList => {
             s.folders_open = false
             s.palette.draft_account = ""
@@ -1410,6 +1446,7 @@ pub fn reduce(mut s: Shell, act: Act) -> ui.Cmd<Act> {
         .Unattached { go } => return unattached_reduce(mut s, go)
         .Space { act: what } => spaces_reduce(mut s, what)
         .Jump { step } => jump_reduce(mut s, step)
+        .CopyLink => red_copy_link(mut s)
         .DateJump { step } => date_jump_reduce(mut s, step)
         .Know { act: what } => la_reduce(mut s, what)
         .ReadSel { act: what } => rs_reduce(mut s, what)
@@ -1435,6 +1472,8 @@ pub fn clock_tick(mut s: Shell, now_ms: u64) -> bool {
     let repaint = pane_notice_up(s) || tone_moves(s)
     discard_expire(mut s)
     if find_tick(mut s, now_ms) { repaint = true }
+    // The icon-key tooltip's dwell and short fade (tip.blood).
+    if tip_clock(mut s, now_ms) { repaint = true }
     if s.notice.on && now_ms >= s.notice.born_ms && now_ms - s.notice.born_ms >= s.notice.life_ms {
         s.notice.on = false
         repaint = true

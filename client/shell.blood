@@ -334,6 +334,8 @@ pub fn prepare(mut s: Shell, mut w: ui.slab.Window<Act>, mut sh: ui.WindowShell)
     // What the toolkit draws itself (a field's selection, the keys' ring) follows the appearance of the
     // pane that has the keys.
     sh.core.theme = if s.prefs.dark && !tone_has_keys(s, w) { ui.Theme.Dark } else { ui.Theme.Light }
+    // The icon-key tooltip follows the pointer and the frame on screen (tip.blood).
+    if tip_track(mut s, w) { dirty = true }
     // A long conversation declares many nodes: the window's reserve grows ahead of what the
     // model says the next frame holds, and of what the last one did.
     let nodes = w.slab.v.decl.len()
@@ -462,6 +464,13 @@ fn page_by(mut s: Shell, mut w: ui.slab.Window<Act>, down: bool) {
 pub fn host_input(mut s: Shell, mut w: ui.slab.Window<Act>, mut sh: ui.WindowShell, ev: ui.HostEvent) -> bool needs { ui.WindowHost } {
     // Whether the window has the keys: the message's caret blinks only while it does.
     if ev.kind == ui.EV_FOCUS { s.away = false } else if ev.kind == ui.EV_BLUR { s.away = true }
+    // A press, wheel or key puts the icon's tooltip away; a press or wheel also keeps it quiet
+    // until the pointer leaves that key (tip.blood).
+    if ev.kind == ui.EV_DOWN || ev.kind == ui.EV_SCROLL {
+        if tip_reset(mut s, w.eph.hover) { w.invalidate() }
+    } else if (ev.kind == ui.EV_KEY || ev.kind == ui.EV_TEXT) && (s.tip.id != ui.NO_KEY || s.tip.on) {
+        if tip_reset(mut s, w.eph.hover) { w.invalidate() }
+    }
     if split_input(mut s, mut w, ev) { return true }
     if s.signature.address != "" {
         if ev.kind == ui.EV_TICK {

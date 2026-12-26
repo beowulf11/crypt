@@ -97,6 +97,7 @@ pub fn pane_overlays(s: Shell, k: Look, m: Metrics, mut v: ui.slab.View<Act>) {
     else if s.prefs_open { draw_prefs(s, mut v) }
     if s.palette.open { draw_palette(s, mut v) }
     if s.keys_open { draw_shortcuts(s, k, mut v) }
+    pane_tip(s, k, m, mut v)
 }
 
 /// A sheet's layer is up. The renderer sets every word on the overlay layer over every fill on
@@ -112,7 +113,7 @@ pub fn pane_notice_animating(s: Shell) -> bool { pane_notice_up(s) && s.notice.l
 
 /// Whether the frame changes with the clock alone: the notice's bar runs out, or the reading pane is
 /// between its two looks.
-pub fn pane_animating(s: Shell) -> bool { pane_notice_animating(s) || tone_moves(s) }
+pub fn pane_animating(s: Shell) -> bool { pane_notice_animating(s) || tone_moves(s) || tip_animating(s) }
 
 /// `hit` with no focus ring of its own. Tab is the mailbox's key (the next tab), so a control of
 /// the frame only ever has the keys because the pointer pressed it, and a ring left on it by the
@@ -340,6 +341,7 @@ fn pane_acts(mut v: ui.slab.View<Act>, s: Shell, k: Look, m: Metrics) {
         if starred { "Unstar" } else { "Star" }, Act.ToggleStar)
     let _ = pane_key(mut v, s, k, "read", if unread { "envelope.open" } else { "envelope.badge" }, 14.0,
         if unread { "Mark read" } else { "Mark unread" }, Act.ToggleRead)
+    let _ = pane_key(mut v, s, k, "copy_link", "link", 14.0, "Copy link", Act.CopyLink)
     v.end(move acts)
     v.spacer("after_acts", .Fixed(14.0), .Fill)
 }

@@ -320,6 +320,9 @@ pub struct Reader {
     headers_index: u64 = 0
     /// Cached sign-in code / link extraction for the active message (code_strip.blood).
     code: CodeCache = CodeCache {}
+    /// Open drafts belonging to the conversation on screen (local patch): shown in the
+    /// thread below its messages, and opened in the composer from their card.
+    drafts: Vec<DraftRow> = []
 }
 
 /// One recipient as the person typed it into To, Cc or Bcc (text.blood `parse_recipients`).
@@ -669,6 +672,8 @@ pub enum ReqKind {
     DiscardDraft { id: str, revision: i64, quiet: bool }
     UndoDiscard { id: str, revision: i64 }
     DraftRows { account: str }
+    /// Open drafts of the conversation on screen for its in-thread draft card (local patch).
+    ReaderDrafts { account: str, conversation: str }
     /// The outbox and Send later (outgoing.blood): one ask, written by `out_command`.
     Out { ask: OutAsk }
     /// DiscoverAccount for the address being added (setup.blood). Only the address travels.
@@ -852,6 +857,22 @@ pub struct Clock {
     minute: u64 = 0
 }
 
+/// The small tooltip over icon-only keys: what the pointer is resting on, the moment the rest
+/// began, whether the label is up, and where the key stood. `dismissed` suppresses it until
+/// the pointer leaves the key after a press, wheel or overlay opens (tip.blood).
+pub struct Tip {
+    id: ui.Id = ui.NO_KEY
+    dismissed: ui.Id = ui.NO_KEY
+    since_ms: u64 = 0
+    shown_ms: u64 = 0
+    on: bool = false
+    label: str = ""
+    x: f32 = 0.0
+    y: f32 = 0.0
+    w: f32 = 0.0
+    h: f32 = 0.0
+}
+
 /// The whole app. Implements `ui.slab.App<Act>` (shell.blood).
 pub struct Shell {
     returning: Returning = Returning {}
@@ -957,6 +978,8 @@ pub struct Shell {
     press: ui.Id = ui.NO_KEY
     focus: ui.Id = ui.NO_KEY
     typing: bool = false
+    /// The icon-key tooltip: what is hovered, how long, and what it says (tip.blood).
+    tip: Tip = Tip {}
     /// A control `reduce` wants the keys on; `prepare` gives them once it is on screen.
     /// `blur_next` asks it to take the keys off every control instead.
     focus_next: ui.Id = ui.NO_KEY
@@ -1277,6 +1300,8 @@ pub enum Act {
     /// Open the draft last put away again; `DraftOpen` the one at `index` of `Palette.drafts`.
     DraftReopen
     DraftOpen { index: u64 }
+    /// Open a draft shown in the reader's thread at `index` of `Reader.drafts` (local patch).
+    ReaderDraftOpen { index: u64 }
     /// The command menu as the list of drafts; picking one opens it.
     DraftsList
     UndoSend
@@ -1357,6 +1382,8 @@ pub enum Act {
     // Crypt links (mail_jump.blood `JumpStep`): copy the conversation's or a message's, and
     // open one the person pasted into the command menu.
     Jump { step: JumpStep }
+    /// Copy the open conversation's Crypt link from the reader's visible action button (local patch).
+    CopyLink
 
     // "Go to date…" (date_jump.blood `DateStep`): the date's field, the list brought to the
     // date typed, and the way back to its newest mail.

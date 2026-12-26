@@ -8,7 +8,7 @@ fn wire_epoch(s: Shell, kind: ReqKind) -> u64 {
     match kind {
         .View { .. } | .Search { .. } | .ServerQuery { .. } | .PickSearch { .. } => s.list.epoch
         .People { .. } => s.draft.people.edit
-        .Reader { .. } | .Hydrate { .. } | .Pictures { .. } | .FindHere { .. } => s.reader.epoch
+        .Reader { .. } | .Hydrate { .. } | .Pictures { .. } | .FindHere { .. } | .ReaderDrafts { .. } => s.reader.epoch
         .Find { ask } => find_epoch(s, ask)
         .Meet { ask } => meet_epoch(s, ask)
         .Jump { ask } => jump_epoch(s, ask)
@@ -53,6 +53,7 @@ fn wire_duplicate(a: ReqKind, b: ReqKind) -> bool {
             false
         }
         .DraftRows { account } => b is .DraftRows { account: other } && account == other
+        .ReaderDrafts { account, conversation } => b is .ReaderDrafts { account: other, conversation: same } && account == other && conversation == same
         .SaveDraft => b is .SaveDraft
         .ContinueDraft { account, entry, .. } => {
             if b is .ContinueDraft { account: other, entry: same, .. } { return account == other && entry == same }
@@ -329,6 +330,7 @@ pub fn wire_command(s: Shell, r: Req) -> str {
         .DiscardDraft { id, revision, .. } => "{\"DiscardDraft\":{\"id\":${std.json.encode(id)},\"revision\":${revision}}}"
         .UndoDiscard { id, revision } => "{\"UndoDiscardDraft\":{\"id\":${std.json.encode(id)},\"revision\":${revision}}}"
         .DraftRows { account } => "{\"DraftRows\":{\"account\":${wire_optional(account)},\"limit\":500}}"
+        .ReaderDrafts { account, .. } => "{\"DraftRows\":{\"account\":${wire_optional(account)},\"limit\":500}}"
         .Out { ask } => out_command(s, ask)
         .Discover { address, .. } => setup_discover_command(address)
         .ContinueDraft { account, entry, .. } => continue_command(account, entry)
@@ -366,6 +368,9 @@ fn wire_retired(mut s: Shell, r: Req) -> bool {
     if r.kind is .FolderRead { account, scope, .. } { return !folder_here(s, account, scope) }
     if r.kind is .DraftRows { account } {
         return !s.palette.open || s.palette.mode != PaletteMode.Drafts || account != s.palette.draft_account
+    }
+    if r.kind is .ReaderDrafts { account, conversation } {
+        return !s.reader.open || s.reader.key.account != account || s.reader.key.id != conversation
     }
     if r.kind is .TaskPage { generation, .. } { return !plan_live(s, generation) }
     if r.kind is .Discover { address, account, smtp } {
@@ -420,7 +425,7 @@ pub fn wire_is_read(kind: ReqKind) -> bool {
         .Directory | .View { .. } | .Search { .. } | .ServerQuery { .. } | .Reader { .. }
         | .FindHere { .. } | .Hydrate { .. } | .Pictures { .. } | .CheckMail
         | .InboxCheck { .. } | .Foreground { .. } | .Network { .. } | .People { .. }
-        | .TaskPage { .. } | .FolderRead { .. } | .DraftRows { .. } | .Discover { .. }
+        | .TaskPage { .. } | .FolderRead { .. } | .DraftRows { .. } | .ReaderDrafts { .. } | .Discover { .. }
         | .LaterPage { .. } | .LaterNames { .. } | .Files { .. } | .Look { .. }
         | .Beacon { .. } | .Jump { .. } | .DateJump { .. } | .Know { .. }
         | .ExportVcard | .PickSearch { .. } | .Find { .. } | .GetDraft { .. }
@@ -1262,6 +1267,23 @@ fn wire_submission(mut s: Shell, data: std.json.Value) -> bool {
     true
 }
 
+/// The open drafts of the conversation being read, for its in-thread draft card (local patch).
+fn wire_reader_drafts(mut s: Shell, conversation: str, data: std.json.Value) {
+    s.reader.drafts.clear()
+    let account = s.reader.key.account.clone()
+    for i in 0..length(data) {
+        let d = wire_at(data, i)
+        if word(d, "account") != account || word(d, "conversation") != conversation { continue }
+        let id = word(d, "id")
+        if id == "" { continue }
+        s.reader.drafts.push(DraftRow {
+            id, account: word(d, "account"), subject: word(d, "subject"), to: wire_addresses(field(d, "to")),
+            preview: word(d, "preview"), when: fmt_list_date(wire_signed(d, "date"), s.clock), local: wire_flag(d, "local"),
+            on_server: wire_flag(d, "on_server"), revision: wire_signed(d, "revision"), conversation: word(d, "conversation")
+        })
+    }
+}
+
 fn wire_drafts(mut s: Shell, data: std.json.Value) {
     s.palette.drafts.clear()
     for i in 0..length(data) {
@@ -1591,6 +1613,10 @@ fn wire_answer(mut s: Shell, kind: ReqKind, tag: str, data: std.json.Value) -> b
         .DraftRows { .. } => {
             if tag != "DraftRows" || !(data is .List { .. }) { return false }
             wire_drafts(mut s, data)
+        }
+        .ReaderDrafts { conversation, .. } => {
+            if tag != "DraftRows" || !(data is .List { .. }) { return false }
+            wire_reader_drafts(mut s, conversation, data)
         }
         .Out { ask } => return og_answer(mut s, ask, tag, data)
         .Discover { address, smtp, .. } => {
@@ -2011,6 +2037,9 @@ fn wire_failed(mut s: Shell, r: Req, err: std.json.Value) {
             s.palette.loading = false
             palette_refresh(mut s)
             tell = true
+        }
+        .ReaderDrafts { .. } => {
+            s.reader.drafts.clear()
         }
         .Out { ask } => {
             og_failed(mut s, ask, err)
