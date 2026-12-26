@@ -512,7 +512,7 @@ fn nav_row(mut v: ui.slab.View<Act>, s: Shell, k: Look, r: NavRow, tail: str, ma
     if r.foot_corner && s.prefs.layout == UiKind.Classic {
         v.style(ui.slab.Style {
             fill_color: .Some(fill), ink_color: .Some(ui.Color.clear()),
-            radii: .Some(ui.CornerRadii.new(R_KEY, R_KEY, R_KEY, R_KEY * 0.5))
+            radii: .Some(ui.CornerRadii.new(R_KEY, R_KEY, R_KEY, NAV_ROW * 0.5))
         })
     }
     if marks != 0u8 { v.describe(marks, "") }
