@@ -817,6 +817,8 @@ pub struct Prefs {
     /// The Feed tab folds each sender's conversations under one row (feed_groups.blood). Off
     /// until the person turns it on; only this choice is kept, never who was unfolded.
     group_feed: bool = false
+    /// Show each conversation's custom labels as badges in the list (local patch).
+    list_labels: bool = true
     /// The sidebar at the window's start (from 880 pt of window), the labels opened in it, by
     /// id, and whether it shows every label (leftnav.blood).
     sidebar: bool = false
@@ -1293,6 +1295,7 @@ pub enum Act {
     SetDark { on: bool }
     SetDensity { level: u8 }
     SetSplit { on: bool }
+    SetListLabels { on: bool }
     SetLayout { which: UiKind }
     Automatic { on: bool }
     /// The theme, the accent, and the way back to how the appearance came (appearance.blood

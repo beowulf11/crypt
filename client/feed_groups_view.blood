@@ -35,7 +35,7 @@ pub fn feed_groups_row(mut v: ui.slab.View<Act>, s: Shell, k: Look, m: Metrics, 
     }
     if r.kind != RowKind.Thread { return false }
     if two_line_rows(m) {
-        fgv_member_two(mut v, s, k, i, r, h)
+        fgv_member_two(mut v, s, k, m, i, r, h)
     } else {
         fgv_member(mut v, s, k, m, i, r, h)
     }
@@ -209,7 +209,10 @@ fn fgv_member(mut v: ui.slab.View<Act>, s: Shell, k: Look, m: Metrics, i: u64, r
     let fill = triage_fill(s, k, i, r)
     let subject = if r.subject.len() == 0 { "(No subject)" } else { r.subject }
     let room = m.list.w - TEXT_X - FGV_INDENT - END_X - TIME_W - PANE_GAP - pane_marks_w(r)
-    let roomy = r.preview.len() > 0 && pane_guess_w(subject, PT_ROW) + PANE_GAP + PANE_PREVIEW <= room
+    let tags = pane_row_tags(s, r)
+    let (n_tags, tags_w) = pane_tags_fit(tags.clone(), ui.nonneg_f32(room - PANE_PREVIEW))
+    let subj_room = ui.nonneg_f32(room - if n_tags > 0 { tags_w + PANE_GAP } else { 0.0 })
+    let roomy = r.preview.len() > 0 && pane_guess_w(subject, PT_ROW) + PANE_GAP + PANE_PREVIEW <= subj_room
     let box = v.stack("row", .Fill, .Fixed(h))
     v.pad(insets(ROW_INSET, 0.0, ROW_INSET, 0.0))
     triage_band_join(mut v, s, k, i, h)
@@ -226,13 +229,19 @@ fn fgv_member(mut v: ui.slab.View<Act>, s: Shell, k: Look, m: Metrics, i: u64, r
     let f = font(PT_ROW, if r.unread { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
     if roomy {
         line(mut v, "subject", subject, .Hug, PANE_ROW_LH, f, k.body)
+    } else if n_tags > 0 {
+        let sw = std.num.min<f32>(subj_room, pane_guess_w(subject, PT_ROW) + 2.0)
+        line(mut v, "subject", subject, .Fixed(sw), PANE_ROW_LH, f, k.body)
+    } else {
+        line(mut v, "subject", subject, .Fill, PANE_ROW_LH, f, k.body)
+    }
+    if n_tags > 0 { pane_tags_row(mut v, k, tags, n_tags) }
+    if roomy {
         if r.preview.len() > 240 {
             line(mut v, "preview", first_words(r.preview, 240), .Fill, PANE_ROW_LH, font(PT_ROW, ui.FACE_REGULAR), k.muted)
         } else {
             line(mut v, "preview", r.preview, .Fill, PANE_ROW_LH, font(PT_ROW, ui.FACE_REGULAR), k.muted)
         }
-    } else {
-        line(mut v, "subject", subject, .Fill, PANE_ROW_LH, f, k.body)
     }
     pane_marks(mut v, k, r)
     line(mut v, "when", r.when, .Fixed(TIME_W), PANE_META_LH, font_end(PT_META, ui.FACE_REGULAR), k.muted)
@@ -244,10 +253,13 @@ fn fgv_member(mut v: ui.slab.View<Act>, s: Shell, k: Look, m: Metrics, i: u64, r
 /// A conversation under its sender's header in split view's column, on two lines: the
 /// subject with the marks and the time, then the message's start. The same press, fill,
 /// picked band and check as any conversation there (pane.blood `pane_thread_two`).
-fn fgv_member_two(mut v: ui.slab.View<Act>, s: Shell, k: Look, i: u64, r: Row, h: f32) {
+fn fgv_member_two(mut v: ui.slab.View<Act>, s: Shell, k: Look, m: Metrics, i: u64, r: Row, h: f32) {
     let fill = triage_fill(s, k, i, r)
     let subject = if r.subject.len() == 0 { "(No subject)" } else { r.subject }
-    let over = ui.nonneg_f32((h - 4.0 - 2.0 * PANE_ROW_LH - 3.0) / 2.0)
+    let tags = pane_row_tags(s, r)
+    let (n_tags, _) = pane_tags_fit(tags.clone(), ui.nonneg_f32(m.list.w - TEXT_X - FGV_INDENT_TWO - END_X))
+    let extra = if n_tags > 0 { 3.0 + PANE_TAG_H } else { 0.0 }
+    let over = ui.nonneg_f32((h - 4.0 - 2.0 * PANE_ROW_LH - 3.0 - extra) / 2.0)
     let box = v.stack("row", .Fill, .Fixed(h))
     v.pad(insets(ROW_INSET, 2.0, ROW_INSET, 2.0))
     triage_band_join(mut v, s, k, i, h)
@@ -270,6 +282,7 @@ fn fgv_member_two(mut v: ui.slab.View<Act>, s: Shell, k: Look, i: u64, r: Row, h
     } else {
         line(mut v, "preview", r.preview, .Fill, PANE_ROW_LH, font(PT_ROW, ui.FACE_REGULAR), k.muted)
     }
+    if n_tags > 0 { pane_tags_row(mut v, k, tags, n_tags) }
     v.end(move c)
     triage_check(mut v, s, k, i, r, h)
     v.end(move box)

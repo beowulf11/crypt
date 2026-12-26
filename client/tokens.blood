@@ -45,6 +45,7 @@ pub const PT_BODY: f32 = 14.5
 pub const PT_TITLE: f32 = 26.0
 pub const PT_PALETTE: f32 = 20.0
 pub const PT_SMALL: f32 = 12.0
+pub const PT_TAG: f32 = 10.5
 /// Line heights that go with them.
 pub const LH_ROW: f32 = 18.0
 pub const LH_CONTROL: f32 = 20.0
@@ -143,8 +144,10 @@ pub fn Shell.look(s: Shell) -> Look { look_of(s.prefs.theme, s.prefs.accent, s.p
 
 /// A conversation row's height: two lines in split view's column, else one line at the chosen density.
 pub const SPLIT_ROW_H: f32 = 54.0
+/// The two-line row height with room for a label badge under the subject (local patch).
+pub const SPLIT_ROW_H_LABELS: f32 = 64.0
 pub fn row_height(s: Shell) -> f32 {
-    if two_line_rows(metrics(s)) { return SPLIT_ROW_H }
+    if two_line_rows(metrics(s)) { return if s.prefs.list_labels { SPLIT_ROW_H_LABELS } else { SPLIT_ROW_H } }
     if s.prefs.density == 0 { 32.0 } else if s.prefs.density == 2 { 42.0 } else { 36.0 }
 }
 

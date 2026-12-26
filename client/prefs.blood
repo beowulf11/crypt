@@ -145,6 +145,8 @@ fn prf_content(s: Shell, k: Look, inner: f32, mut v: ui.slab.View<Act>) {
         prf_note_h(inner), s.prefs.split, Act.SetSplit { on: !s.prefs.split }, mut v)
     prf_switch(s, k, "group_feed", "Group Feed by sender", "", 0.0, s.prefs.group_feed,
         Act.FeedGroups { act: FeedGroupsAct.Turn { on: !s.prefs.group_feed } }, mut v)
+    prf_switch(s, k, "list_labels", "Show label badges in list", "Show each conversation’s labels under its subject in the list.",
+        prf_note_h(inner), s.prefs.list_labels, Act.SetListLabels { on: !s.prefs.list_labels }, mut v)
     prf_switch(s, k, "sidebar", "Sidebar", sidebar_note,
         prf_note_h(inner), s.prefs.sidebar, Act.Nav { act: NavAct.Show { on: !s.prefs.sidebar } }, mut v)
     beacon_prefs(s, k, inner, mut v)

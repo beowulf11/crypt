@@ -21,6 +21,10 @@ const PANE_ROW_LH: f32 = 17.0
 const PANE_META_LH: f32 = 16.0
 const PANE_TAB_LH: f32 = 19.0
 const PANE_WORDS_LH: f32 = 18.0
+/// A label badge under a conversation's subject (local patch): its height and side padding.
+const PANE_TAG_H: f32 = 16.0
+const PANE_TAG_X: f32 = 6.0
+const PANE_TAG_GAP: f32 = 4.0
 
 /// The search field's id: `root` > `frame` > `band` > `search` > `q`, as `pane_search` declares it.
 pub fn fid_search() -> ui.Id { root_id().child("frame").child("band").child("search").child("q") }
@@ -471,7 +475,7 @@ fn pane_row(mut v: ui.slab.View<Act>, s: Shell, k: Look, m: Metrics, i: u64, h: 
         pane_day(mut v, k, r.label)
         v.end(move day)
     } else if two_line_rows(m) {
-        pane_thread_two(mut v, s, k, i, r, h)
+        pane_thread_two(mut v, s, k, m, i, r, h)
     } else {
         pane_thread(mut v, s, k, m, i, r, h, who_w)
     }
@@ -542,6 +546,59 @@ fn pane_marks_w(r: Row) -> f32 {
     if n == 0.0 { 0.0 } else { n * 14.0 + (n - 1.0) * 6.0 + PANE_GAP }
 }
 
+/// The custom labels a row carries, named as the sidebar names them, in the directory's order.
+fn pane_row_tags(s: Shell, r: Row) -> Vec<str> {
+    let out: Vec<str> = []
+    if !s.prefs.list_labels || r.boxes.len() == 0 { return out }
+    for i in 0..s.dir.places.len() {
+        let p = s.dir.places[i]
+        if !p.label() || p.name.len() == 0 { continue }
+        let mut has = false
+        for b in r.boxes {
+            if b == p.id { has = true; break }
+        }
+        if has { out.push(p.name.clone()) }
+    }
+    out
+}
+
+fn pane_tag_w(name: str) -> f32 {
+    pane_guess_w(name, PT_TAG) + 2.0 * PANE_TAG_X
+}
+
+/// How many leading tags fit in `room`, and the width they take.
+fn pane_tags_fit(tags: Vec<str>, room: f32) -> (u64, f32) {
+    let n: u64 = 0
+    let w: f32 = 0.0
+    for i in 0..tags.len() {
+        let cw = pane_tag_w(tags[i])
+        let need = if n == 0 { cw } else { PANE_TAG_GAP + cw }
+        if w + need > room { break }
+        w = w + need
+        n = n + 1
+    }
+    (n, w)
+}
+
+/// Label badges in a quiet neutral pill, laid in a row from the row's text column.
+fn pane_tags_row(mut v: ui.slab.View<Act>, k: Look, tags: Vec<str>, n: u64) {
+    if n == 0 { return }
+    let row = v.aligned("tags", .Hug, .Fixed(PANE_TAG_H), PANE_TAG_GAP, .Center)
+    for i in 0..n {
+        if i >= tags.len() { break }
+        let name = tags[i]
+        let chip = v.aligned("tag-$i", .Hug, .Fixed(PANE_TAG_H), 0.0, .Center)
+        v.style(ui.slab.Style {
+            fill_color: .Some(k.lift), radius: PANE_TAG_H * 0.5,
+            pad: insets(PANE_TAG_X, 0.0, PANE_TAG_X, 0.0)
+        })
+        v.text_box("t", name, .Hug, .Hug, font(PT_TAG, ui.FACE_MEDIUM))
+        ink(mut v, k.muted)
+        v.end(move chip)
+    }
+    v.end(move row)
+}
+
 /// A conversation on one line: the unread dot, who it is with in a fifth of the list, the
 /// subject and the message's start a tone back, the marks that are true, the time in its own
 /// column. Text is centred in the row at every density.
@@ -549,7 +606,10 @@ fn pane_thread(mut v: ui.slab.View<Act>, s: Shell, k: Look, m: Metrics, i: u64, 
     let fill = triage_fill(s, k, i, r)
     let subject = if r.subject.len() == 0 { "(No subject)" } else { r.subject }
     let room = m.list.w - TEXT_X - END_X - who_w - TIME_W - 2.0 * PANE_GAP - pane_marks_w(r)
-    let roomy = r.preview.len() > 0 && pane_guess_w(subject, PT_ROW) + PANE_GAP + PANE_PREVIEW <= room
+    let tags = pane_row_tags(s, r)
+    let (n_tags, tags_w) = pane_tags_fit(tags.clone(), ui.nonneg_f32(room - PANE_PREVIEW))
+    let subj_room = ui.nonneg_f32(room - if n_tags > 0 { tags_w + PANE_GAP } else { 0.0 })
+    let roomy = r.preview.len() > 0 && pane_guess_w(subject, PT_ROW) + PANE_GAP + PANE_PREVIEW <= subj_room
     let box = v.stack("row", .Fill, .Fixed(h))
     v.pad(insets(ROW_INSET, 0.0, ROW_INSET, 0.0))
     triage_band_join(mut v, s, k, i, h)
@@ -567,13 +627,19 @@ fn pane_thread(mut v: ui.slab.View<Act>, s: Shell, k: Look, m: Metrics, i: u64, 
     let f = font(PT_ROW, if r.unread { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
     if roomy {
         line(mut v, "subject", subject, .Hug, PANE_ROW_LH, f, k.body)
+    } else if n_tags > 0 {
+        let sw = std.num.min<f32>(subj_room, pane_guess_w(subject, PT_ROW) + 2.0)
+        line(mut v, "subject", subject, .Fixed(sw), PANE_ROW_LH, f, k.body)
+    } else {
+        line(mut v, "subject", subject, .Fill, PANE_ROW_LH, f, k.body)
+    }
+    if n_tags > 0 { pane_tags_row(mut v, k, tags, n_tags) }
+    if roomy {
         if r.preview.len() > 240 {
             line(mut v, "preview", first_words(r.preview, 240), .Fill, PANE_ROW_LH, font(PT_ROW, ui.FACE_REGULAR), k.muted)
         } else {
             line(mut v, "preview", r.preview, .Fill, PANE_ROW_LH, font(PT_ROW, ui.FACE_REGULAR), k.muted)
         }
-    } else {
-        line(mut v, "subject", subject, .Fill, PANE_ROW_LH, f, k.body)
     }
     pane_marks(mut v, k, r)
     line(mut v, "when", r.when, .Fixed(TIME_W), PANE_META_LH, font_end(PT_META, ui.FACE_REGULAR), k.muted)
@@ -585,10 +651,13 @@ fn pane_thread(mut v: ui.slab.View<Act>, s: Shell, k: Look, m: Metrics, i: u64, 
 /// A conversation in a narrow column, on two lines: who and when, then the subject. Its
 /// fill stands 2 pt in from the row's pitch, so the cursor's row and the one being read never
 /// run together; the one being read keeps the clearer step.
-fn pane_thread_two(mut v: ui.slab.View<Act>, s: Shell, k: Look, i: u64, r: Row, h: f32) {
+fn pane_thread_two(mut v: ui.slab.View<Act>, s: Shell, k: Look, m: Metrics, i: u64, r: Row, h: f32) {
     let fill = triage_fill(s, k, i, r)
     let subject = if r.subject.len() == 0 { "(No subject)" } else { r.subject }
-    let over = ui.nonneg_f32((h - 4.0 - 2.0 * PANE_ROW_LH - 3.0) / 2.0)
+    let tags = pane_row_tags(s, r)
+    let (n_tags, _) = pane_tags_fit(tags.clone(), ui.nonneg_f32(m.list.w - TEXT_X - END_X))
+    let extra = if n_tags > 0 { 3.0 + PANE_TAG_H } else { 0.0 }
+    let over = ui.nonneg_f32((h - 4.0 - 2.0 * PANE_ROW_LH - 3.0 - extra) / 2.0)
     let box = v.stack("row", .Fill, .Fixed(h))
     v.pad(insets(ROW_INSET, 2.0, ROW_INSET, 2.0))
     triage_band_join(mut v, s, k, i, h)
@@ -608,6 +677,7 @@ fn pane_thread_two(mut v: ui.slab.View<Act>, s: Shell, k: Look, i: u64, r: Row, 
     v.end(move top)
     line(mut v, "subject", subject, .Fill, PANE_ROW_LH, font(PT_ROW, if r.unread { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }),
         if r.unread { k.body } else { k.muted })
+    if n_tags > 0 { pane_tags_row(mut v, k, tags, n_tags) }
     v.end(move c)
     triage_check(mut v, s, k, i, r, h)
     v.end(move box)
