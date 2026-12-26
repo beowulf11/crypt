@@ -510,7 +510,7 @@ fn nav_row(mut v: ui.slab.View<Act>, s: Shell, k: Look, r: NavRow, tail: str, ma
     let c = v.aligned("c", .Fill, .Fill, 8.0, .Center)
     v.decorative()
     let depth: u64 = if r.depth > 4 { 4 } else { r.depth }
-    v.pad(insets(10.0 + NAV_NEST * depth.to_f32(), 0.0, 8.0, 0.0))
+    v.pad(insets(10.0 + NAV_NEST * depth.to_f32(), 0.0, 10.0, 0.0))
     if r.glyph == "" {
         v.spacer("glyph", .Fixed(NAV_GLYPH), .Fixed(1.0))
     } else {
@@ -530,7 +530,7 @@ fn nav_row(mut v: ui.slab.View<Act>, s: Shell, k: Look, r: NavRow, tail: str, ma
     v.end(move c)
     if r.kids {
         let acts = v.aligned("acts", .Fill, .Fill, 0.0, .Center)
-        v.pad(insets(0.0, 0.0, 8.0, 0.0))
+        v.pad(insets(0.0, 0.0, 10.0, 0.0))
         v.spacer("lead", .Fill, .Fixed(1.0))
         nav_fold(mut v, s, k, r)
         v.end(move acts)
@@ -563,7 +563,11 @@ fn nav_fold(mut v: ui.slab.View<Act>, s: Shell, k: Look, r: NavRow) {
 /// then Settings, with its key.
 fn nav_foot(mut v: ui.slab.View<Act>, s: Shell, k: Look) {
     let foot = v.col("foot", .Fill, .Hug, 2.0)
-    v.pad(insets(6.0, 6.0, 6.0, 2.0))
+    // Match the body's side insets in Classic, where the drawer runs flush to the window's
+    // edge, and keep an even margin under the last row clear of the window's rounded corner.
+    let side: f32 = if s.prefs.layout == UiKind.Classic { 8.0 } else { 6.0 }
+    let under: f32 = if s.prefs.layout == UiKind.Classic { 8.0 } else { 4.0 }
+    v.pad(insets(side, 6.0, side, under))
     let told: u64 = 0
     let more: u64 = 0
     for i in 0..s.dir.accounts.len() {
