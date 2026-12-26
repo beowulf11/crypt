@@ -111,13 +111,17 @@ fn google_connect(mut db: sqlite.Db, mut logins: Vec<SignIn>, move entry: Google
     let deadline = grant.deadline_ns()
     let left = provider.wire_wait_ms(std.sys.Clock.now(), deadline, 86_400_000)
     if left == 0 { return google_error("Expired") }
-    let login = SignIn {
+    let mut login = SignIn {
         expires_ns: deadline, expires_ms: wall_ms() + left,
         window_ticket: entry.ticket, kind: "gmail", account: account.clone(), address: address.clone(), host: server.clone(), port: 443,
         username: address.clone(), secret: grant.bearer(), oauth: true, folder: "INBOX",
         smtp_host: "", smtp_port: 465, smtp_username: "", smtp_secret: "", smtp_oauth: false,
         send: true, write: true
     }
+    // LOCAL PATCH (Crypt 0.3.2): bound the sign-in-time pull to one page so a
+    // large mailbox cannot fail before the OAuth grant is saved in the Keychain.
+    // Background sync keeps pulling (autosync already sets page_limit = 1).
+    login.page_limit = 1
     // exchange_mail verifies the Gmail profile before registering this login.
     // The existing session remains usable on a refusal or failed pull.
     try {
