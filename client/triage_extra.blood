@@ -583,12 +583,12 @@ pub fn extra_go_shortcuts(s: Shell, mut v: ui.View<Act>, k: Look, show: bool) {
         guide_line(mut v, k, "Labels", "G L")
         return
     }
-    v.key(.Char { ch: 'o' }, bare(), Act.Extra { act: .GoOther })
-    v.key(.Char { ch: 'h' }, bare(), Act.Extra { act: .GoReminders })
-    v.key(.Char { ch: 'c' }, bare(), Act.Extra { act: .GoAgenda })
-    v.key(.Char { ch: 'f' }, bare(), Act.Extra { act: .GoFiles })
+    folder_letter(mut v, 'O', Act.Extra { act: .GoOther })
+    folder_letter(mut v, 'H', Act.Extra { act: .GoReminders })
+    folder_letter(mut v, 'C', Act.Extra { act: .GoAgenda })
+    folder_letter(mut v, 'F', Act.Extra { act: .GoFiles })
     v.key(.Char { ch: ';' }, bare(), Act.Extra { act: .GoSnippets })
-    v.key(.Char { ch: 'l' }, bare(), Act.Extra { act: .GoLabels })
+    folder_letter(mut v, 'L', Act.Extra { act: .GoLabels })
 }
 
 fn te_close_overlays(mut s: Shell) {

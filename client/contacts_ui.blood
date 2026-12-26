@@ -286,6 +286,7 @@ pub fn draw_contact_card(s: Shell, mut v: ui.View<Act>) {
     let names: f32 = if inner < 300.0 { 76.0 } else { 92.0 }
 
     let layer = sheet_layer(mut v, "contact", k)
+    contact_keys(s, mut v)
     v.button_box("close", "", .Fill, .Fill, v.style(ui.Style { font: ui.Font.body() }), Act.Contact { act: .Close })
     paper.v_style(mut v, ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()) })
     v.describe(0, "Close")

@@ -825,6 +825,7 @@ fn pane_notice(mut v: ui.View<Act>, s: Shell, k: Look, m: Metrics) {
 /// else puts the sheet away.
 fn pane_folders(mut v: ui.View<Act>, s: Shell, k: Look, m: Metrics) {
     let layer = sheet_layer(mut v, "folders", k)
+    folder_keys(s, mut v)
     let _ = pane_hit(mut v, "close", "Close folders", ui.Color.clear(), ui.Color.clear(), s.hover, 0.0, Act.ToggleFolders)
     let pos = v.open_col("pos", ui.Box { w: .Fill, h: .Fill, gap: 0.0 })
     let top: f32 = if s.controls_end > 0.0 { BAND } else { GUTTER }

@@ -67,6 +67,7 @@ pub fn draw_link(s: Shell, mut v: ui.View<Act>) {
     let tall = plan.height > room
     let high: ui.Sizing = if tall { .Fixed(room) } else { .Hug }
     let layer = sheet_layer(mut v, "link", k)
+    link_keys(s, mut v)
     // The whole layer puts the card away. It is no part of the sheet, so the keys draw no ring on it.
     v.button_box("close", "", .Fill, .Fill, v.style(ui.Style { font: ui.Font.body() }), Act.LinkClose)
     paper.v_style(mut v, ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()) })

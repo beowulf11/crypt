@@ -190,6 +190,7 @@ pub fn draw_reader_headers(s: Shell, mut v: ui.View<Act>) {
     let high: ui.Sizing = if tall { .Fixed(room) } else { .Hug }
 
     let layer = sheet_layer(mut v, "msg_headers", k)
+    headers_keys(s, mut v)
     let _ = pane_hit(mut v, "close", "Close message details", ui.Color.clear(), ui.Color.clear(), s.hover, 0.0,
         Act.ReaderKey { act: RkAct.CloseHeaders })
     let pos = v.open_col("pos", ui.Box { w: .Fill, h: .Fill, gap: 0.0 })

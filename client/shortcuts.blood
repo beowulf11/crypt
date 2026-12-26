@@ -112,6 +112,16 @@ fn place_caps(p: Place) -> str {
     }
 }
 
+/// One letter of a Go shortcut as hosts report it: the bare lowercase key, and Shift with
+/// either the lowercase or uppercase character name.
+fn folder_letter(mut v: ui.View<Act>, upper: u32, move msg: Act) {
+    let lower = upper + 32
+    v.key(.Char { ch: lower }, bare(), msg.clone())
+    v.key(.Char { ch: lower }, shifted(), msg.clone())
+    v.key(.Char { ch: upper }, shifted(), msg.clone())
+    v.key(.Char { ch: upper }, bare(), move msg)
+}
+
 /// Opening folders with G gives the second key to the folders alone.
 /// In particular # and ! navigate here; they never act on the row behind.
 fn folder_shortcuts(s: Shell, mut v: ui.View<Act>, k: Look, show: bool) {
@@ -130,8 +140,8 @@ fn folder_shortcuts(s: Shell, mut v: ui.View<Act>, k: Look, show: bool) {
             letter(mut v, code, pick.clone())
             v.key(.Char { ch: if code == '#' { '3' } else { '1' } }, shifted(), move pick)
         } else {
-            v.key(.Char { ch: code + 32 }, bare(), pick.clone())
-            if code == 'E' { v.key(.Char { ch: 'a' }, bare(), move pick) }
+            folder_letter(mut v, code, pick.clone())
+            if code == 'E' { folder_letter(mut v, 'A', move pick) }
         }
     }
     extra_go_shortcuts(s, mut v, k, show)
@@ -172,6 +182,7 @@ fn draw_shortcuts(s: Shell, k: Look, mut v: ui.View<Act>) {
     let height = std.num.min<f32>(if shelf_showing(s) { 337.0 } else if reader_preview_up(s) { 221.0 } else if wide { 724.0 } else { 1384.0 }, ui.nonneg_f32(s.vh - 40.0))
     let top = ui.nonneg_f32((s.vh - height) * 0.5)
     let layer = sheet_layer(mut v, "shortcuts", k)
+    shortcuts_keys(s, mut v)
     let _ = pane_hit(mut v, "close", "Close keyboard shortcuts", ui.Color.clear(), ui.Color.clear(), s.hover, 0.0, .Shortcuts)
     let pad = v.open_col("position", ui.Box { w: .Fill, h: .Fill, gap: 0.0 })
     paper.v_pad(mut v, insets(side, top, side, top))

@@ -32,6 +32,7 @@ pub fn draw_prefs(s: Shell, mut v: ui.View<Act>) {
     let tall = prf_height(s, inner) > room
     let high: ui.Sizing = if tall { .Fixed(room) } else { .Hug }
     let layer = sheet_layer(mut v, "prefs", k)
+    prefs_keys(mut v)
     // The whole layer closes the sheet. It is no part of the sheet, so the keys draw no ring on it.
     v.button_box("close", "", .Fill, .Fill, v.style(ui.Style { font: ui.Font.body() }), Act.PrefsClose)
     paper.v_style(mut v, ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()) })

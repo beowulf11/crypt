@@ -131,6 +131,7 @@ pub fn draw_setup(s: Shell, mut v: ui.View<Act>) {
     let top: f32 = if tall { 24.0 } else { std.num.max<f32>(24.0, (s.vh - std.num.max<f32>(height, setup_tallest())) / 2.0) }
     let high: ui.Sizing = if tall { .Fixed(room) } else { .Hug }
     let layer = sheet_layer(mut v, "setup", k)
+    setup_keys(s, mut v)
     let place = v.open_col("place", ui.Box { w: .Fill, h: .Fill, gap: 0.0 })
     paper.v_pad(mut v, insets(side, top, side, 24.0))
     let sheet = v.open_col("sheet", ui.Box { w: .Fill, h: high, gap: 0.0 })

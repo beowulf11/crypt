@@ -488,6 +488,7 @@ pub fn draw_palette(s: Shell, mut v: ui.View<Act>) {
     let top = std.num.max<f32>(BAND + 8.0, s.vh / 2.0 - 199.0)
     // A snippet's card stands its editor by this width, side and top (snippets.blood `snip_card_rect`).
     let layer = sheet_layer(mut v, "palette", k)
+    palette_keys(s, mut v)
     // The whole layer closes the menu. It is no part of the sheet, so the keys draw no ring on it.
     v.button_box("close", "", .Fill, .Fill, v.style(ui.Style { font: ui.Font.body() }), Act.PaletteClose)
     paper.v_style(mut v, ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()) })
