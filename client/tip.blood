@@ -39,7 +39,7 @@ pub fn tip_reset(mut s: Shell, hover: ui.Id) -> bool {
 /// The accessible label and presented box of `id` when it is an icon-only button: a button
 /// whose box holds a drawn glyph (an SF Symbol or a canvas mark) and no words, with a name
 /// from `describe`. Labels on worded buttons are already in sight, so they get none.
-fn tip_target(w: ui.slab.Window<Act>, id: ui.Id) -> Option<(ui.Rect, str)> {
+fn tip_target(w: ui.Scene<Act>, id: ui.Id) -> Option<(ui.Rect, str)> {
     let sn = std.num.min<u64>(w.slab.shown.id.len(), w.slab.shown.presented.len())
     let dn = w.slab.v.decl.id.len()
     if sn == 0 || dn == 0 { return Option.None }
@@ -53,7 +53,7 @@ fn tip_target(w: ui.slab.Window<Act>, id: ui.Id) -> Option<(ui.Rect, str)> {
         if w.slab.v.decl.id[i] == id { di = i; break }
     }
     if di >= dn { return Option.None }
-    if !(w.slab.v.decl.kind[di] is ui.slab.Kind.Button) { return Option.None }
+    if !(w.slab.v.decl.kind[di] is ui.engine.Kind.Button) { return Option.None }
     let r = w.slab.shown.presented[si]
     if !(r.w > 0.0 && r.h > 0.0) { return Option.None }
     // `hit` declares the press target first and its art as a sibling under the key's own box,
@@ -65,11 +65,11 @@ fn tip_target(w: ui.slab.Window<Act>, id: ui.Id) -> Option<(ui.Rect, str)> {
     if p >= dn { return Option.None }
     let end = std.num.min<u64>(w.slab.v.decl.end[p].to_u64(), dn)
     if di >= end { return Option.None }
-    let mut icon = false
-    let mut words = false
+    let icon = false
+    let words = false
     for j in p..end {
-        if w.slab.v.decl.kind[j] is ui.slab.Kind.Icon { icon = true }
-        else if w.slab.v.decl.kind[j] is ui.slab.Kind.Text && w.slab.v.decl.text_len[j] > 0 { words = true }
+        if w.slab.v.decl.kind[j] is ui.engine.Kind.Icon { icon = true }
+        else if w.slab.v.decl.kind[j] is ui.engine.Kind.Text && w.slab.v.decl.text_len[j] > 0 { words = true }
     }
     if !icon {
         for c in w.slab.v.decl.canvases {
@@ -99,7 +99,7 @@ fn tip_target(w: ui.slab.Window<Act>, id: ui.Id) -> Option<(ui.Rect, str)> {
 /// Follows the pointer and the frame on screen before each build. A new key starts a fresh
 /// dwell; leaving, pressing, a sheet or a key that moved off screen puts the tooltip away.
 /// True when what is drawn changed.
-pub fn tip_track(mut s: Shell, w: ui.slab.Window<Act>) -> bool {
+pub fn tip_track(mut s: Shell, w: ui.Scene<Act>) -> bool {
     let h = w.eph.hover
     if h != s.tip.dismissed { s.tip.dismissed = ui.NO_KEY }
     let now = s.clock.now_ms
@@ -192,7 +192,7 @@ fn tip_alpha(s: Shell) -> f32 {
 /// The one tooltip, drawn last on the overlay layer: the float tier's neutral ground and
 /// hairline, rounded, over the key's own box (below it, else above it), clamped to the window.
 /// It takes no input and is decorative for VoiceOver (the key already carries the same name).
-pub fn pane_tip(s: Shell, k: Look, m: Metrics, mut v: ui.slab.View<Act>) {
+pub fn pane_tip(s: Shell, k: Look, m: Metrics, mut v: ui.View<Act>) {
     let alpha = tip_alpha(s)
     if !s.tip.on || s.tip.label.len() == 0 || alpha <= 0.0 { return }
     let max_w = std.num.min<f32>(TIP_MAX, ui.nonneg_f32(m.width - 2.0 * GUTTER))
@@ -205,18 +205,18 @@ pub fn pane_tip(s: Shell, k: Look, m: Metrics, mut v: ui.slab.View<Act>) {
     let below = s.tip.y + s.tip.h + TIP_GAP
     let above = s.tip.y - TIP_GAP - TIP_H
     let y = if below + TIP_H <= m.height - GUTTER { below } else if above >= GUTTER { above } else { below }
-    let pos = v.col("tip", .Fill, .Fill, 0.0)
-    v.style(ui.slab.Style { overlay: true, blocks_input: false, fill_color: .Some(ui.Color.clear()) })
-    v.pad(insets(x, y, ui.nonneg_f32(m.width - x - w), 0.0))
-    let chip = v.aligned("chip", .Fixed(w), .Fixed(TIP_H), 0.0, .Center)
-    v.style(ui.slab.Style {
-        fill_color: .Some(k.float), border_w: 1.0, border_color: .Some(k.float_edge),
+    let pos = v.open_col("tip", ui.Box { w: .Fill, h: .Fill, gap: 0.0 })
+    paper.v_style(mut v, ui.Style { overlay: true, blocks_input: false, bg: .Some(ui.Color.clear()) })
+    paper.v_pad(mut v, insets(x, y, ui.nonneg_f32(m.width - x - w), 0.0))
+    let chip = v.open_row("chip", ui.Box { w: .Fixed(w), h: .Fixed(TIP_H), gap: 0.0, align: .Center })
+    paper.v_style(mut v, ui.Style {
+        bg: .Some(k.float), border_w: 1.0, border: .Some(k.float_edge),
         radius: R_KEY, clip_children: true,
         shadow_blur: 10.0, shadow_dy: 3.0, shadow_alpha: if k.dark { 0.3 } else { 0.12 },
         opacity: alpha
     })
     v.decorative()
-    v.text_box("words", shown, .Fill, .Hug, font_mid(PT_SMALL, ui.FACE_MEDIUM))
+    v.text_box("words", shown, .Fill, .Hug, v.style(ui.Style { font: font_mid(PT_SMALL, ui.FACE_MEDIUM) }))
     ink(mut v, k.text)
     v.end(move chip)
     v.end(move pos)
