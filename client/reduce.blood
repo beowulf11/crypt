@@ -259,6 +259,23 @@ fn red_link_copy(mut s: Shell) {
     }
 }
 
+/// Open the conversation being read in Gmail's web interface, in the person's browser.
+fn red_open_gmail(mut s: Shell) {
+    if !s.reader.open { return }
+    let url = if rd_account(s) is .Some(i) {
+        let a = s.dir.accounts[i]
+        if a.google && a.address.len() > 0 {
+            "https://mail.google.com/mail/?authuser=${a.address}#all/${s.reader.key.id}"
+        } else { "" }
+    } else { "" }
+    if url == "" {
+        s.say("Open in Gmail is only available for Gmail accounts.", .Warn, "", .Nothing, 4000)
+        return
+    }
+    if s.urls.len() < URLS_MAX { s.urls.push(url) }
+    else { s.say("Too many links are opening. Try again.", .Warn, "", .Nothing, 5000) }
+}
+
 /// The card's Open: the person's own press. A web address waits for the host's `pop_url`.
 fn red_link_open(mut s: Shell) {
     if !s.link.open { return }
@@ -1033,7 +1050,8 @@ fn red_draft_open(mut s: Shell, index: u64) {
 }
 
 fn red_back(mut s: Shell) {
-    if s.link.open { s.link = LinkCard {} }
+    if s.reader.open && s.reader.menu_open { s.reader.menu_open = false }
+    else if s.link.open { s.link = LinkCard {} }
     else if s.palette.open { red_palette_close(mut s) }
     else if s.reader.open && s.reader.headers_open { s.reader.headers_open = false }
     else if s.setup.open { setup_close(mut s) }
@@ -1446,6 +1464,16 @@ pub fn reduce(mut s: Shell, act: Act) -> ui.Cmd<Act> {
         .Unattached { go } => return unattached_reduce(mut s, go)
         .Space { act: what } => spaces_reduce(mut s, what)
         .Jump { step } => jump_reduce(mut s, step)
+        .ReaderMenuToggle => { s.reader.menu_open = !s.reader.menu_open }
+        .ReaderMenuClose => { s.reader.menu_open = false }
+        .ReaderMenuDelete => {
+            s.reader.menu_open = false
+            red_mail(mut s, .Trash)
+        }
+        .OpenGmail => {
+            s.reader.menu_open = false
+            red_open_gmail(mut s)
+        }
         .CopyLink => red_copy_link(mut s)
         .DateJump { step } => date_jump_reduce(mut s, step)
         .Know { act: what } => la_reduce(mut s, what)
@@ -1471,6 +1499,20 @@ pub fn clock_tick(mut s: Shell, now_ms: u64) -> bool {
     people_tick(mut s, now_ms)
     let repaint = pane_notice_up(s) || tone_moves(s)
     discard_expire(mut s)
+    // The reader's automatic mark-read waits two seconds after a conversation opens, so
+    // arrowing or hovering past unread mail does not mark it read. Leaving the conversation
+    // drops the Reader (and its mark_read_ms) in red_leave.
+    if s.reader.open && s.reader.mark_read_ms != 0 && !s.reader.mark_read_done && now_ms >= s.reader.mark_read_ms {
+        s.reader.mark_read_ms = 0
+        s.reader.mark_read_done = true
+        let key = s.reader.key.clone()
+        if edit_refusal(s, key.account, .Read { on: true }) == "" {
+            let verb = Verb.Read { on: true }
+            red_patch(mut s, key, verb)
+            request(mut s, .Mail { key: key.clone(), verb, ticket: 0 })
+        }
+        repaint = true
+    }
     if find_tick(mut s, now_ms) { repaint = true }
     // The icon-key tooltip's dwell and short fade (tip.blood).
     if tip_clock(mut s, now_ms) { repaint = true }

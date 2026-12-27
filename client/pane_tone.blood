@@ -157,7 +157,8 @@ fn tone_film(s: Shell, dark: bool) -> ui.Color {
 }
 
 /// Whether a message that needs light waits unseen in its place: the pane is dark and hasn't turned.
-pub fn tone_holds(s: Shell) -> bool { s.prefs.dark && !s.tone.light && !tone_moves(s) }
+/// The dark pane no longer turns light, so nothing waits unseen.
+pub fn tone_holds(s: Shell) -> bool { false }
 
 // ---- The look ----
 
@@ -214,8 +215,10 @@ fn tone_srgb(v: f32) -> f32 { if v <= 0.0031308 { v * 12.92 } else { 1.055 * std
 fn tone_here(s: Shell) -> bool { s.reader.open && !s.draft.open && !reader_preview_up(s) }
 
 /// Whether an unfolded message needs the light pane, or a page's white in a light app. None while one of them
-/// isn't here or laid out yet.
+/// isn't here or laid out yet. In a dark app the pane always stays dark: mail designed for a light page keeps
+/// its own ground inside it, and never turns the whole reading pane white.
 fn tone_needs(s: Shell) -> Option<bool> {
+    if s.prefs.dark { return .Some(false) }
     if s.reader.messages.len() == 0 { return if s.reader.loading { .None } else { .Some(false) } }
     let all = true
     for msg in s.reader.messages {
@@ -223,8 +226,8 @@ fn tone_needs(s: Shell) -> Option<bool> {
         if msg.state == TextState.Fetching { all = false }
         if msg.state != TextState.Here { continue }
         if msg.page is .Some(p) {
-            if p.laid && (if s.prefs.dark { mp_lit(p) } else { mp_designed(p) }) { return .Some(true) }
-            if !p.laid || (s.prefs.dark && p.night is .None) { all = false }
+            if p.laid && mp_designed(p) { return .Some(true) }
+            if !p.laid { all = false }
         }
     }
     if all { .Some(false) } else { .None }

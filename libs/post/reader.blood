@@ -37,8 +37,9 @@ priv struct rd_File {
 }
 
 priv fn rd_thread(mut db: sqlite.Db, key: Key) -> rd_Thread needs { sqlite.SqliteSys } fails { sqlite.SqliteError, Fault } {
-    let st = db.prepare("SELECT t.subject, t.category, a.address, t.messages,
-        (SELECT count(*) FROM messages m WHERE m.account = t.account AND m.thread = t.id AND m.text <> '')
+    let st = db.prepare("SELECT t.subject, t.category, a.address,
+        (SELECT count(*) FROM messages m WHERE m.account = t.account AND m.thread = t.id AND NOT (${CD_SERVER_DRAFT})),
+        (SELECT count(*) FROM messages m WHERE m.account = t.account AND m.thread = t.id AND m.text <> '' AND NOT (${CD_SERVER_DRAFT}))
         FROM threads t JOIN accounts a ON a.id = t.account WHERE t.account = ?1 AND t.id = ?2")?
     defer { let _ = try st.close() }
     bind(mut st, [.Text(key.account.clone()), .Text(key.id.clone())])?
@@ -62,14 +63,16 @@ priv fn rd_rows(mut db: sqlite.Db, key: Key, cursor: Option<str>, backward: bool
     let edge: str = if anchor is .None {
         ""
     } else if backward {
-        "AND (date, rid) < (SELECT date, rid FROM messages WHERE rid = ?4)"
+        "AND (m.date, m.rid) < (SELECT date, rid FROM messages WHERE rid = ?4)"
     } else {
-        "AND (date, rid) > (SELECT date, rid FROM messages WHERE rid = ?4)"
+        "AND (m.date, m.rid) > (SELECT date, rid FROM messages WHERE rid = ?4)"
     }
-    let order: str = if backward { "date DESC, rid DESC" } else { "date, rid" }
-    let st = db.prepare("SELECT rid, id, sender, address, recipients, cc, date, preview, text,
-        length(CAST(html AS BLOB)), unread, starred, from_me, files, mid, size
-        FROM messages WHERE account = ?1 AND thread = ?2 ${edge} ORDER BY ${order} LIMIT ?3")?
+    let order: str = if backward { "m.date DESC, m.rid DESC" } else { "m.date, m.rid" }
+    // A provider draft lives in messages for the Drafts list and continuing, but it is not
+    // mail in the conversation: the reader shows the draft card from its own table instead.
+    let st = db.prepare("SELECT m.rid, m.id, m.sender, m.address, m.recipients, m.cc, m.date, m.preview, m.text,
+        length(CAST(m.html AS BLOB)), m.unread, m.starred, m.from_me, m.files, m.mid, m.size
+        FROM messages m WHERE m.account = ?1 AND m.thread = ?2 AND NOT (${CD_SERVER_DRAFT}) ${edge} ORDER BY ${order} LIMIT ?3")?
     defer { let _ = try st.close() }
     bind(mut st, [.Text(key.account.clone()), .Text(key.id.clone()), .UInt(limit + 1)])?
     if anchor is .Some(rid) { st.bind_int(4, rid)? }

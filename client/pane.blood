@@ -9,6 +9,11 @@ namespace crypt
 /// A band key's square, and the search well in the same row.
 const PANE_KEY: f32 = 30.0
 const PANE_WELL: f32 = 34.0
+/// The band's 3-dot menu: its width, inner pad and row height.
+const RM_W: f32 = 212.0
+const RM_PAD: f32 = 6.0
+const RM_ROW_H: f32 = 32.0
+const RM_GAP: f32 = 2.0
 /// Between a row's columns: the sender, the subject, the message's start, the marks, the time.
 const PANE_GAP: f32 = 14.0
 /// The least room a message's start is worth showing in.
@@ -88,6 +93,7 @@ pub fn pane_overlays(s: Shell, k: Look, m: Metrics, mut v: ui.slab.View<Act>) {
     // Search's words in plain language, offered under its field (natural_view.blood).
     draw_natural(s, m, k, mut v)
     if pane_notice_up(s) { pane_notice(mut v, s, k, m) }
+    if s.reader.open && s.reader.menu_open { draw_reader_menu(s, mut v) }
     if s.folders_open { pane_folders(mut v, s, k, m) }
     if s.contact_card.open { draw_contact_card(s, mut v) }
     else if s.link.open { draw_link(s, mut v) }
@@ -104,7 +110,7 @@ pub fn pane_overlays(s: Shell, k: Look, m: Metrics, mut v: ui.slab.View<Act>) {
 /// it, so what floats under a sheet (the notice, the list's foot line) waits for it to close,
 /// as docs/style.md has a notice do.
 fn pane_sheet_up(s: Shell) -> bool {
-    s.keys_open || s.signature.address != "" || s.setup.open || s.folders_open || s.prefs_open || s.palette.open || s.link.open || s.contact_card.open || (s.reader.open && s.reader.headers_open)
+    s.keys_open || s.signature.address != "" || s.setup.open || s.folders_open || s.prefs_open || s.palette.open || s.link.open || s.contact_card.open || (s.reader.open && s.reader.headers_open) || (s.reader.open && s.reader.menu_open)
 }
 
 fn pane_notice_up(s: Shell) -> bool { s.notice.on && !pane_sheet_up(s) }
@@ -336,14 +342,81 @@ fn pane_acts(mut v: ui.slab.View<Act>, s: Shell, k: Look, m: Metrics) {
     let _ = pane_key(mut v, s, k, "done", "checkmark", 14.0, "Mark done", Act.Done)
     // Remind me, where the band has the room: H does the same (later.blood).
     if m.tray.w >= 700.0 { let _ = pane_key(mut v, s, k, "later", "clock", 14.0, "Remind me", Act.LaterMenu) }
-    let _ = pane_key(mut v, s, k, "trash", "trash", 14.0, "Delete", Act.Trash)
     let _ = pane_key(mut v, s, k, "star", if starred { "star.fill" } else { "star" }, 14.0,
         if starred { "Unstar" } else { "Star" }, Act.ToggleStar)
     let _ = pane_key(mut v, s, k, "read", if unread { "envelope.open" } else { "envelope.badge" }, 14.0,
         if unread { "Mark read" } else { "Mark unread" }, Act.ToggleRead)
     let _ = pane_key(mut v, s, k, "copy_link", "link", 14.0, "Copy link", Act.CopyLink)
+    let _ = pane_key(mut v, s, k, "more", "ellipsis", 14.0, "More", Act.ReaderMenuToggle)
     v.end(move acts)
     v.spacer("after_acts", .Fixed(14.0), .Fill)
+}
+
+/// The band's 3-dot key: `pane.blood` declares it under `band` > `acts` > `more` > `go` in
+/// every layout. Its presented rect anchors the small menu under the key.
+pub fn fid_reader_more() -> ui.Id { root_id().child("frame").child("band").child("acts").child("more").child("go") }
+
+/// Keep the open reader menu hanging under the 3-dot key (its rect from the last frame).
+pub fn reader_menu_track(mut s: Shell, w: ui.slab.Window<Act>) {
+    if !s.reader.open || !s.reader.menu_open { return }
+    let id = fid_reader_more()
+    if w.slab.shown.find(id) is .Some(i) {
+        if i < w.slab.shown.presented.len() {
+            let r = w.slab.shown.presented[i]
+            if r.w > 0.0 && r.h > 0.0 {
+                s.reader.menu_x = r.x
+                s.reader.menu_y = r.y + r.h + 4.0
+            }
+        }
+    }
+}
+
+/// The band's 3-dot menu: a small popover under the 3-dot key with the open conversation's less
+/// used actions (Delete, Open in Gmail). A press anywhere outside puts it away.
+fn draw_reader_menu(s: Shell, mut v: ui.slab.View<Act>) {
+    if !s.reader.open || !s.reader.menu_open { return }
+    let k = s.look()
+    let m = metrics(s)
+    let width = RM_W
+    let fallback = std.num.max<f32>(m.tray.x + 8.0, m.tray.x + m.tray.w - width - 64.0)
+    let anchor_x = if s.reader.menu_x > 0.0 { s.reader.menu_x } else { fallback }
+    let left = std.num.max<f32>(8.0, std.num.min<f32>(anchor_x, ui.nonneg_f32(m.width - width - 8.0)))
+    let top = if s.reader.menu_y > 0.0 { s.reader.menu_y } else { BAND + 4.0 }
+    let layer = v.stack("reader_menu", .Fill, .Fill)
+    v.style(ui.slab.Style { overlay: true, blocks_input: true, fill_color: .Some(ui.Color.clear()) })
+    let _ = hit(mut v, "outside", "Close conversation menu", ui.Color.clear(), ui.Color.clear(), s.hover, 0.0, Act.ReaderMenuClose)
+    v.style(ui.slab.Style { fill_color: .Some(ui.Color.clear()), ink_color: .Some(ui.Color.clear()) })
+    let pos = v.col("pos", .Fill, .Fill, 0.0)
+    v.pad(insets(left, top, 0.0, 0.0))
+    let card = v.col("card", .Fixed(width), .Hug, RM_GAP)
+    v.style(ui.slab.Style {
+        fill_color: .Some(k.float), border_w: 1.0, border_color: .Some(k.float_edge), radius: R_FLOAT
+        clip_children: true
+        shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: if k.dark { 0.42 } else { 0.10 }
+    })
+    v.pad(ui.slab.Insets.all(RM_PAD))
+    v.describe_dialog()
+    v.describe(0, "Conversation actions")
+    if rd_account(s) is .Some(i) && s.dir.accounts[i].google && s.dir.accounts[i].address.len() > 0 {
+        reader_menu_row(mut v, "open_gmail", "Open in Gmail", s, k, k.text, Act.OpenGmail)
+    }
+    reader_menu_row(mut v, "delete", "Delete", s, k, k.warn, Act.ReaderMenuDelete)
+    v.end(move card)
+    v.end(move pos)
+    v.end(move layer)
+}
+
+fn reader_menu_row(mut v: ui.slab.View<Act>, key: str, words: str, s: Shell, k: Look, tone: ui.Color, move msg: Act) {
+    let cell = v.col(key, .Fill, .Fixed(RM_ROW_H), 0.0)
+    let row = v.stack("row", .Fill, .Fill)
+    let id = hit(mut v, "pick", words, ui.Color.clear(), k.key_hover, s.hover, R_KEY, move msg)
+    let inside = v.aligned("words", .Fill, .Fill, 0.0, .Center)
+    v.decorative()
+    v.pad(insets(12.0, 0.0, 12.0, 0.0))
+    line(mut v, "label", words, .Fill, LH_CONTROL, font(PT_CONTROL, ui.FACE_REGULAR), if id == s.hover { tone } else { k.text })
+    v.end(move inside)
+    v.end(move row)
+    v.end(move cell)
 }
 
 // The tray: the list.

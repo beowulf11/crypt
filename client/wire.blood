@@ -1034,10 +1034,11 @@ fn wire_reader(mut s: Shell, key: Key, page: std.json.Value, packed: std.json.Va
     if !s.reader.restored && s.reader.messages[n - 1].state == TextState.NotFetched && s.reader.messages[n - 1].fetch_tries == 0 {
         red_fetch(mut s, n - 1)
     }
-    if unread && !s.reader.restored && edit_refusal(s, key.account, .Read { on: true }) == "" {
-        let verb = Verb.Read { on: true }
-        red_patch(mut s, key, verb)
-        request(mut s, .Mail { key: key.clone(), verb, ticket: 0 })
+    if unread && !s.reader.restored && s.reader.mark_read_ms == 0 && !s.reader.mark_read_done
+        && edit_refusal(s, key.account, .Read { on: true }) == "" {
+        // A quick glance past a conversation leaves it unread: wait two seconds before the
+        // reader marks it read (clock_tick in reduce.blood), and only while it stays open.
+        s.reader.mark_read_ms = s.clock.now_ms + 2000
     }
     if s.reply_after_open is .Some(mode) {
         s.reply_after_open = .None

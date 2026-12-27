@@ -309,6 +309,16 @@ pub struct Reader {
     msg_cursor: i64 = -1
     /// First unread message index seen when opening (before auto-mark-read); -1 if none.
     first_new: i64 = -1
+    /// When this opening's automatic mark-read is due (Unix ms), 0 when none is waiting.
+    /// A conversation moved past before then stays unread (clock_tick in reduce.blood).
+    mark_read_ms: u64 = 0
+    /// True once this opening's automatic mark-read has been asked for.
+    mark_read_done: bool = false
+    /// The conversation's "more" menu (3 dots in the band) is open.
+    menu_open: bool = false
+    /// The presented box of the 3-dot key last frame, so its menu hangs right under it.
+    menu_x: f32 = 0.0
+    menu_y: f32 = 0.0
     /// Scroll `msg_cursor` into view on the next `prepare`.
     msg_reveal: bool = false
     /// When a message's page was last laid out (mail_page.blood `page_sync`), by the clock.
@@ -1195,6 +1205,12 @@ pub enum Act {
     /// one chosen there (link_pick.blood `LinkStep`). A link chosen is read again where it
     /// stands, then gets the card a press on it gets, or the card's own copy: nothing opens here.
     LinkDo { step: LinkStep }
+    /// The reader's more menu (3 dots in the band): toggle, close, and its rows. Only the
+    /// Delete row and Open in Gmail stand in it so far.
+    ReaderMenuToggle
+    ReaderMenuClose
+    ReaderMenuDelete
+    OpenGmail
     /// File › Print…, ⌘P and the command menu: the conversation being read, on paper
     /// (printing.blood). The host shows the system's print panel; only the Mac has one.
     Print
