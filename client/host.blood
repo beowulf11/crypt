@@ -980,6 +980,12 @@ pub fn desktop(l: Launch, settings: str, authorized: Vec<str>, incoming: Vec<str
                 }
                 continue
             }
+            if std.os.macos() && e.kind == RIGHT_CLICK_EVENT {
+                if !closing && reader_right_click(mut s, w, e.a.to_f32() / 16.0, e.b.to_f32() / 16.0) {
+                    w.invalidate()
+                }
+                continue
+            }
             let polish_ev = system_event(mut s, e)
             if polish_ev != 0u8 {
                 if polish_ev == 2u8 && !closing {

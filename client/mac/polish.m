@@ -13,6 +13,7 @@
 #import <unistd.h>
 
 extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b);
+extern float blood_ui_ui_scale(uint64_t host);
 
 @interface UiWinDelegate : NSObject <NSWindowDelegate>
 @property(nonatomic, assign) uint64_t shellHandle;
@@ -23,12 +24,14 @@ enum {
     kPolishWakeEvent = 211,
     kPolishMailLinksEvent = 212,
     kPolishMouseNavEvent = 213,
+    kPolishRightClickEvent = 214,
 };
 
 static _Atomic(uint64_t) gPolishHost;
 static _Atomic(uint64_t) gAppearanceHost;
 static _Atomic(uint64_t) gWakeHost;
 static _Atomic(uint64_t) gMouseNavHost;
+static _Atomic(uint64_t) gRightClickHost;
 static _Atomic(uint64_t) gTopBandBits;
 static _Atomic(BOOL) gFirstClickInstalled;
 static _Atomic(BOOL) gCursorHookInstalled;
@@ -303,6 +306,43 @@ uint64_t blood_crypt_install_wake_monitor(uint64_t host) {
                         }];
         });
         return 1;
+    }
+}
+
+static id gRightClickMonitor;
+
+// The pointer's right button on a window's content: the UI host ignores right clicks, so they
+// are posted to Crypt as its own event with the pointer's position in window points. The event
+// goes on to AppKit as it came.
+uint64_t blood_crypt_install_right_click(uint64_t host) {
+    @autoreleasepool {
+        if (!host || !NSApp || !NSThread.isMainThread) return 0;
+        atomic_store_explicit(&gRightClickHost, host, memory_order_release);
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            gRightClickMonitor = [NSEvent
+                addLocalMonitorForEventsMatchingMask:NSEventMaskRightMouseDown
+                                             handler:^NSEvent *(NSEvent *event) {
+                NSWindow *window = event.window;
+                if (!window || window.attachedSheet || NSApp.modalWindow) return event;
+                const uint64_t h = atomic_load_explicit(&gRightClickHost, memory_order_acquire);
+                id<NSWindowDelegate> delegate = window.delegate;
+                if (!h || ![delegate respondsToSelector:@selector(shellHandle)] ||
+                    ((UiWinDelegate *)delegate).shellHandle != h) return event;
+                NSView *root = window.contentView;
+                if (!root) return event;
+                const NSPoint pt = [root convertPoint:event.locationInWindow fromView:nil];
+                float ui_scale = blood_ui_ui_scale(h);
+                if (!(ui_scale > 0.0f)) ui_scale = 1.0f;
+                const double x = (double)pt.x / (double)ui_scale;
+                const double y = ((double)root.bounds.size.height - (double)pt.y) / (double)ui_scale;
+                if (x < 0.0 || y < 0.0 || x > 100000.0 || y > 100000.0) return event;
+                (void)blood_ui_post_event(h, kPolishRightClickEvent, 0,
+                    (int64_t)lround(x * 16.0), (int64_t)lround(y * 16.0));
+                return event;
+            }];
+        });
+        return gRightClickMonitor ? 1 : 0;
     }
 }
 

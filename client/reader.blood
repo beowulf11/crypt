@@ -168,6 +168,54 @@ fn rd_can_answer(s: Shell) -> bool {
     true
 }
 
+/// The native right-click event (mac/polish.m): `a` and `b` are the pointer in window points.
+pub const RIGHT_CLICK_EVENT: u32 = 214
+
+/// Whether presented node `id` contains pointer point (x, y).
+fn rd_shown_at(w: ui.Scene<Act>, id: ui.Id, x: f32, y: f32) -> bool {
+    if w.slab.shown.find(id) is .Some(i) {
+        if i < w.slab.shown.presented.len() {
+            let r = w.slab.shown.presented[i]
+            return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h
+        }
+    }
+    false
+}
+
+/// Opens the right-click menu on a sender address when the pointer is on one in the open
+/// message: a press over the email address beside the sender's name, or over the sender line
+/// when that is the address itself. Anywhere else puts the menu away. True when it changed.
+pub fn reader_right_click(mut s: Shell, w: ui.Scene<Act>, x: f32, y: f32) -> bool {
+    let was = s.reader.addr_menu
+    s.reader.addr_menu = false
+    if s.reader.open && !s.draft.open && !reader_preview_up(s) && !shelf_showing(s) && !s.palette.open
+        && !s.prefs_open && !s.setup.open && !s.folders_open && !s.link.open && !s.contact_card.open
+        && !s.keys_open && !s.reader.headers_open && !s.reader.menu_open && s.signature.address == "" {
+        let m = metrics(s)
+        for i in 0..s.reader.messages.len() {
+            let msg = s.reader.messages[i]
+            if !msg.open { continue }
+            let addr = std.text.trim(msg.from_address.clone())
+            if addr.len() == 0 { continue }
+            let base = rd_message_id(s, m, i)
+            let top = base.child("top")
+            let hit = rd_shown_at(w, top.child("row").child("address"), x, y)
+            if !hit { hit = rd_shown_at(w, base.child("rest").child("address"), x, y) }
+            if !hit && msg.from_name.len() == 0 && !msg.from_me {
+                hit = rd_shown_at(w, top.child("row").child("who"), x, y)
+            }
+            if hit {
+                s.reader.addr_menu = true
+                s.reader.addr_x = x
+                s.reader.addr_y = y
+                s.reader.addr_text = addr
+                break
+            }
+        }
+    }
+    was != s.reader.addr_menu
+}
+
 /// Under the head: what went wrong, the messages oldest first, then the keys that answer.
 /// A conversation opens with no loading state: until its messages arrive only three quiet
 /// bars stand where the first one's text will. The keys that answer show whatever the

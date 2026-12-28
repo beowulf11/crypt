@@ -314,6 +314,11 @@ pub struct Reader {
     /// The presented box of the 3-dot key last frame, so its menu hangs right under it.
     menu_x: f32 = 0.0
     menu_y: f32 = 0.0
+    /// Right-click menu on a sender address: open, where it stands, and the address it copies.
+    addr_menu: bool = false
+    addr_x: f32 = 0.0
+    addr_y: f32 = 0.0
+    addr_text: str = ""
     /// Scroll `msg_cursor` into view on the next `prepare`.
     msg_reveal: bool = false
     /// When a message's page was last laid out (mail_page.blood `page_sync`), by the clock.
@@ -1199,6 +1204,9 @@ pub enum Act {
     ReaderMenuClose
     ReaderMenuDelete
     OpenGmail
+    /// Right-click menu on a sender address in the reader.
+    ReaderAddressClose
+    ReaderAddressCopy
     /// File › Print…, ⌘P and the command menu: the conversation being read, on paper
     /// (printing.blood). The host shows the system's print panel; only the Mac has one.
     Print

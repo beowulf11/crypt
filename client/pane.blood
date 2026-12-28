@@ -14,6 +14,8 @@ const RM_W: f32 = 212.0
 const RM_PAD: f32 = 6.0
 const RM_ROW_H: f32 = 32.0
 const RM_GAP: f32 = 2.0
+/// The right-click menu on an email address.
+const AM_W: f32 = 208.0
 /// Between a row's columns: the sender, the subject, the message's start, the marks, the time.
 const PANE_GAP: f32 = 14.0
 /// The least room a message's start is worth showing in.
@@ -94,6 +96,7 @@ pub fn pane_overlays(s: Shell, k: Look, m: Metrics, mut v: ui.View<Act>) {
     draw_natural(s, m, k, mut v)
     if pane_notice_up(s) { pane_notice(mut v, s, k, m) }
     if s.reader.open && s.reader.menu_open { draw_reader_menu(s, mut v) }
+    if s.reader.open && s.reader.addr_menu { draw_reader_address_menu(s, mut v) }
     if s.folders_open { pane_folders(mut v, s, k, m) }
     if s.contact_card.open { draw_contact_card(s, mut v) }
     else if s.link.open { draw_link(s, mut v) }
@@ -110,7 +113,7 @@ pub fn pane_overlays(s: Shell, k: Look, m: Metrics, mut v: ui.View<Act>) {
 /// it, so what floats under a sheet (the notice, the list's foot line) waits for it to close,
 /// as docs/style.md has a notice do.
 fn pane_sheet_up(s: Shell) -> bool {
-    s.keys_open || s.signature.address != "" || s.setup.open || s.folders_open || s.prefs_open || s.palette.open || s.link.open || s.contact_card.open || (s.reader.open && s.reader.headers_open) || (s.reader.open && s.reader.menu_open)
+    s.keys_open || s.signature.address != "" || s.setup.open || s.folders_open || s.prefs_open || s.palette.open || s.link.open || s.contact_card.open || (s.reader.open && s.reader.headers_open) || (s.reader.open && s.reader.menu_open) || (s.reader.open && s.reader.addr_menu)
 }
 
 fn pane_notice_up(s: Shell) -> bool { s.notice.on && !pane_sheet_up(s) }
@@ -417,6 +420,38 @@ fn reader_menu_row(mut v: ui.View<Act>, key: str, words: str, s: Shell, k: Look,
     v.end(move inside)
     v.end(move row)
     v.end(move cell)
+}
+
+
+/// The right-click menu over a sender's email address: a small popover at the pointer with
+/// the one action, Copy email address. A press anywhere outside puts it away.
+fn draw_reader_address_menu(s: Shell, mut v: ui.View<Act>) {
+    if !s.reader.open || !s.reader.addr_menu { return }
+    let k = s.look()
+    let m = metrics(s)
+    let width = AM_W
+    let height = 2.0 * RM_PAD + RM_ROW_H
+    let left = std.num.max<f32>(8.0, std.num.min<f32>(s.reader.addr_x, ui.nonneg_f32(m.width - width - 8.0)))
+    let top = std.num.max<f32>(8.0, std.num.min<f32>(s.reader.addr_y, ui.nonneg_f32(m.height - height - 8.0)))
+    let layer = v.open_stack("address_menu", ui.Box { w: .Fill, h: .Fill })
+    paper.v_style(mut v, ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.clear()) })
+    let _ = hit(mut v, "outside", "Close address menu", ui.Color.clear(), ui.Color.clear(), s.hover, 0.0, Act.ReaderAddressClose)
+    paper.v_style(mut v, ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()) })
+    let pos = v.open_col("pos", ui.Box { w: .Fill, h: .Fill, gap: 0.0 })
+    paper.v_pad(mut v, insets(left, top, 0.0, 0.0))
+    let card = v.open_col("card", ui.Box { w: .Fixed(width), h: .Hug, gap: RM_GAP })
+    paper.v_style(mut v, ui.Style {
+        bg: .Some(k.float), border_w: 1.0, border: .Some(k.float_edge), radius: R_FLOAT
+        clip_children: true
+        shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: if k.dark { 0.42 } else { 0.10 }
+    })
+    paper.v_pad(mut v, ui.Insets.all(RM_PAD))
+    v.describe_dialog()
+    v.describe(0, "Email address")
+    reader_menu_row(mut v, "copy_address", "Copy email address", s, k, k.text, Act.ReaderAddressCopy)
+    v.end(move card)
+    v.end(move pos)
+    v.end(move layer)
 }
 
 // The tray: the list.

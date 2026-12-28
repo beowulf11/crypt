@@ -111,3 +111,8 @@ uint64_t blood_crypt_install_crash_log(const uint8_t *dir, uint64_t len) {
     (void)len;
     return 0;
 }
+
+uint64_t blood_crypt_install_right_click(uint64_t host) {
+    (void)host;
+    return 0;
+}
