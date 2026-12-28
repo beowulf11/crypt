@@ -125,6 +125,17 @@ pub fn cor_recipients(list: std.json.Value) -> Vec<QuietSender> {
     out
 }
 
+/// One header's people (To or Cc), in order, each address once, `COR_ADDRESSEES_MAX` at most.
+pub fn cor_people(list: std.json.Value) -> Vec<QuietSender> {
+    let out: Vec<QuietSender> = []
+    let seen: Map<str, bool> = Map.new()
+    for i in 0..length(list) {
+        if out.len() == COR_ADDRESSEES_MAX { break }
+        cor_add(mut out, mut seen, wire_at(list, i))
+    }
+    out
+}
+
 /// Who a message went to: its To then its Cc (`header.to`, `header.cc`), each address once,
 /// `COR_ADDRESSEES_MAX` at most.
 pub fn cor_addressees(to: std.json.Value, cc: std.json.Value) -> Vec<QuietSender> {

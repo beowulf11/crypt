@@ -199,8 +199,9 @@ pub fn reader_right_click(mut s: Shell, w: ui.Scene<Act>, x: f32, y: f32) -> boo
             if addr.len() == 0 { continue }
             let base = rd_message_id(s, m, i)
             let top = base.child("top")
+            let rest = base.child("rest")
             let hit = rd_shown_at(w, top.child("row").child("address"), x, y)
-            if !hit { hit = rd_shown_at(w, base.child("rest").child("address"), x, y) }
+            if !hit { hit = rd_shown_at(w, rest.child("address"), x, y) }
             if !hit && msg.from_name.len() == 0 && !msg.from_me {
                 hit = rd_shown_at(w, top.child("row").child("who"), x, y)
             }
@@ -211,6 +212,33 @@ pub fn reader_right_click(mut s: Shell, w: ui.Scene<Act>, x: f32, y: f32) -> boo
                 s.reader.addr_text = addr
                 break
             }
+            for j in 0..msg.to_people.len() {
+                let p = msg.to_people[j]
+                if p.address.len() == 0 { continue }
+                let id = rest.child("to_line").child("name-${j}")
+                let list_id = rest.child("list").child("to_line").child("name-${j}")
+                if rd_shown_at(w, id, x, y) || rd_shown_at(w, list_id, x, y) {
+                    s.reader.addr_menu = true
+                    s.reader.addr_x = x
+                    s.reader.addr_y = y
+                    s.reader.addr_text = p.address.clone()
+                    break
+                }
+            }
+            if s.reader.addr_menu { break }
+            for j in 0..msg.cc_people.len() {
+                let p = msg.cc_people[j]
+                if p.address.len() == 0 { continue }
+                let id = rest.child("cc_line").child("name-${j}")
+                if rd_shown_at(w, id, x, y) {
+                    s.reader.addr_menu = true
+                    s.reader.addr_x = x
+                    s.reader.addr_y = y
+                    s.reader.addr_text = p.address.clone()
+                    break
+                }
+            }
+            if s.reader.addr_menu { break }
         }
     }
     was != s.reader.addr_menu
@@ -425,6 +453,26 @@ fn rd_folded(s: Shell, k: Look, msg: Message, index: u64, measure: f32, mut v: u
 
 /// An open message: its first line (the press that folds it), who it went to, its text and
 /// its files.
+/// The To or Cc row of an open message: a label and each person's name as its own node,
+/// so a right-click on one person copies that person's address. A header with no address
+/// (or people with no address) falls back to one clipped line.
+fn rd_people_row(k: Look, key: str, prefix: str, display: str, people: Vec<QuietSender>, width: ui.Sizing, mut v: ui.View<Act>) {
+    let face = font(PT_META, ui.FACE_REGULAR)
+    if people.len() == 0 {
+        line(mut v, key, "${prefix} ${display}", width, LH_ROW, face, k.muted)
+        return
+    }
+    let row = v.open_row(key, ui.Box { w: width, h: .Fixed(LH_ROW), gap: 0.0, align: .Baseline })
+    paper.v_style(mut v, ui.Style { clip_children: true })
+    for i in 0..people.len() {
+        let p = people[i]
+        let name = if p.name.len() > 0 { p.name.clone() } else { p.address.clone() }
+        let text = if i == 0 { "${prefix} ${name}" } else { ", ${name}" }
+        line(mut v, "name-${i}", text, .Hug, LH_ROW, face, k.muted)
+    }
+    v.end(move row)
+}
+
 fn rd_open(s: Shell, k: Look, msg: Message, index: u64, slot: u64, measure: f32, mut v: ui.View<Act>) {
     let who = rd_sender(msg)
     let quiet = font(PT_META, ui.FACE_REGULAR)
@@ -456,17 +504,17 @@ fn rd_open(s: Shell, k: Look, msg: Message, index: u64, slot: u64, measure: f32,
     if list_target(s, msg) is .Some(item) {
         v.spacer("list_air", .Fill, .Fixed(6.0))
         let row = v.open_row("list", ui.Box { w: .Fill, h: .Fixed(28.0), gap: 8.0, align: .Center })
-        if msg.to.len() > 0 { line(mut v, "to", "to ${msg.to}", .Fill, LH_ROW, quiet, k.muted) }
+        if msg.to.len() > 0 || msg.to_people.len() > 0 { rd_people_row(k, "to_line", "to", msg.to, msg.to_people, .Fill, mut v) }
         else { v.spacer("gap", .Fill, .Fixed(1.0)) }
         let _ = key_button_in(mut v, "leave", "Unsubscribe…", 28.0, s, k, Act.ReviewLeave { item })
         v.end(move row)
-    } else if msg.to.len() > 0 {
+    } else if msg.to.len() > 0 || msg.to_people.len() > 0 {
         v.spacer("to_air", .Fill, .Fixed(2.0))
-        line(mut v, "to", "to ${msg.to}", .Fill, LH_ROW, quiet, k.muted)
+        rd_people_row(k, "to_line", "to", msg.to, msg.to_people, .Fill, mut v)
     }
-    if msg.cc.len() > 0 {
+    if msg.cc.len() > 0 || msg.cc_people.len() > 0 {
         v.spacer("cc_air", .Fill, .Fixed(2.0))
-        line(mut v, "cc", "cc ${msg.cc}", .Fill, LH_ROW, quiet, k.muted)
+        rd_people_row(k, "cc_line", "cc", msg.cc, msg.cc_people, .Fill, mut v)
     }
     draw_impostor(k, msg, mut v)
     photo_controls(s, k, msg, measure, mut v)

@@ -209,6 +209,9 @@ pub struct Message {
     /// To and Cc as display lines ("Ana, me").
     to: str = ""
     cc: str = ""
+    /// To and Cc each as their people with addresses, for copying one by right-click.
+    to_people: Vec<QuietSender> = []
+    cc_people: Vec<QuietSender> = []
     /// Who it went to, To then Cc, each address once as the service keys it (correspondent.blood).
     recipients: Vec<QuietSender> = []
     date_ms: i64 = 0

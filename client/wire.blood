@@ -911,6 +911,7 @@ fn wire_message(data: std.json.Value, c: Clock) -> Message {
         list_offer: list_offer(h),
         id: word(h, "id"), from_name: word(from, "name"), from_address: word(from, "address"),
         to: wire_names(field(h, "to")), cc: wire_names(field(h, "cc")),
+        to_people: cor_people(field(h, "to")), cc_people: cor_people(field(h, "cc")),
         recipients: cor_addressees(field(h, "to"), field(h, "cc")),
         date_ms, when: fmt_full_date(date_ms, c), preview: word(h, "preview"), text,
         state, unread: wire_flag(h, "unread"), starred: wire_flag(h, "starred"),
